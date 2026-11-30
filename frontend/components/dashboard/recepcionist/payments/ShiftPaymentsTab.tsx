@@ -106,9 +106,50 @@ export function ShiftPaymentsTab({
     { cantidad: 0, total: 0 }
   )
 
+  // Cada unidad vendida es su propia fila en la base (2 Powerade = 2 pagos). Para la lista se
+  // juntan las filas idénticas de un mismo socio y momento en una sola, con "x2", "x3"…
+  // Los planes de gimnasio/clase no se agrupan. Solo cambia cómo se muestra: los totales de
+  // abajo siguen sumando fila por fila.
+  const agruparIguales = (pagos: any[]) => {
+    const grupos: any[] = []
+    const porClave = new Map<string, any>()
+    for (const p of pagos) {
+      const tipo = (p.Tipo || "").toUpperCase()
+      if (tipo === "GIMNASIO" || tipo === "CLASE") {
+        grupos.push({ ...p, _cantidad: 1, _total: parseFloat(p.Monto || "0"), _ids: [p.ID] })
+        continue
+      }
+      const clave = [
+        p["Socio DNI"], p.Nombre, p.Ultimo_Plan, tipo, p.Monto, p.Metodo_de_Pago,
+        p.Fecha_de_Pago, p.Hora, p.Turno, p.Responsable,
+      ].join("|")
+      const grupo = porClave.get(clave)
+      if (grupo) {
+        grupo._cantidad += 1
+        grupo._total += parseFloat(p.Monto || "0")
+        grupo._ids.push(p.ID)
+      } else {
+        const nuevo = { ...p, _cantidad: 1, _total: parseFloat(p.Monto || "0"), _ids: [p.ID] }
+        porClave.set(clave, nuevo)
+        grupos.push(nuevo)
+      }
+    }
+    return grupos
+  }
+  const groupedPayments = agruparIguales(filteredPayments)
+
   const startIndex = (currentPage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
-  const paginatedPayments = filteredPayments.slice(startIndex, endIndex)
+  const paginatedPayments = groupedPayments.slice(startIndex, endIndex)
+
+  const Cantidad = ({ n }: { n: number }) =>
+    n > 1 ? (
+      <span className="ml-1.5 inline-flex items-center rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[11px] font-bold leading-none text-brand-600 dark:text-brand-400 tabular-nums">
+        x{n}
+      </span>
+    ) : null
+
+  const montoFila = (p: any) => (p._cantidad > 1 ? p._total.toLocaleString("es-AR") : p.Monto)
 
   useEffect(() => {
     setCurrentPage(1)
@@ -242,8 +283,9 @@ export function ShiftPaymentsTab({
                       >
                         <TableCell className="text-center px-3 font-medium">{payment.Nombre}</TableCell>
                         <TableCell className="text-center px-3 whitespace-nowrap hidden lg:table-cell">{payment.Hora || "—"}</TableCell>
-                        <TableCell className="text-center px-3 whitespace-nowrap text-emerald-600 dark:text-emerald-400 font-bold">
-                          ${payment.Monto}
+                        <TableCell className="text-center px-3 whitespace-nowrap text-emerald-600 dark:text-emerald-400 font-bold" title={payment._cantidad > 1 ? `${payment._cantidad} × $${payment.Monto}` : undefined}>
+                          ${montoFila(payment)}
+                          <Cantidad n={payment._cantidad} />
                         </TableCell>
                         <TableCell className="text-center px-3">{payment.Metodo_de_Pago}</TableCell>
                         <TableCell className="text-center px-3 whitespace-nowrap">{payment.Fecha_de_Pago}</TableCell>
@@ -251,7 +293,7 @@ export function ShiftPaymentsTab({
                         <TableCell className="text-center px-3">{payment.Tipo}</TableCell>
                         <TableCell className="text-center px-3 hidden lg:table-cell">{payment.Turno}</TableCell>
                         <TableCell className="text-center px-3 hidden xl:table-cell">
-                          <div className="max-w-[120px] mx-auto whitespace-nowrap overflow-hidden text-ellipsis" title={payment.Ultimo_Plan || undefined}>{payment.Ultimo_Plan || "—"}</div>
+                          <div className="max-w-[120px] mx-auto whitespace-nowrap overflow-hidden text-ellipsis" title={payment.Ultimo_Plan || undefined}>{payment.Ultimo_Plan || "—"}{payment._cantidad > 1 && ` x${payment._cantidad}`}</div>
                         </TableCell>
                         <TableCell className="text-center px-3 hidden 2xl:table-cell">{payment.Responsable}</TableCell>
                         <TableCell className="text-center">
@@ -296,7 +338,7 @@ export function ShiftPaymentsTab({
                 <CardContent className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   <div>
                     <p className="font-bold text-foreground">Monto</p>
-                    <p className="text-emerald-600 dark:text-emerald-400 font-bold">${p.Monto}</p>
+                    <p className="text-emerald-600 dark:text-emerald-400 font-bold">${montoFila(p)}<Cantidad n={p._cantidad} /></p>
                   </div>
                   <div>
                     <p className="font-bold text-foreground">Método</p>
@@ -320,7 +362,7 @@ export function ShiftPaymentsTab({
                   </div>
                   <div>
                     <p className="font-bold text-foreground">Plan Pagado</p>
-                    <p className="text-muted-foreground font-medium">{p.Ultimo_Plan || "—"}</p>
+                    <p className="text-muted-foreground font-medium">{p.Ultimo_Plan || "—"}{p._cantidad > 1 && ` x${p._cantidad}`}</p>
                   </div>
                   <div>
                     <p className="font-bold text-foreground">Registrado Por</p>
@@ -346,7 +388,7 @@ export function ShiftPaymentsTab({
 
           </div>
 
-          {filteredPayments.length > itemsPerPage && (
+          {groupedPayments.length > itemsPerPage && (
             <div className="flex justify-center gap-2 my-4">
               <Button
                 variant="outline"
@@ -357,17 +399,17 @@ export function ShiftPaymentsTab({
                 Anterior
               </Button>
               <span className="flex items-center px-2 text-sm font-medium">
-                Página {currentPage} de {Math.ceil(filteredPayments.length / itemsPerPage)}
+                Página {currentPage} de {Math.ceil(groupedPayments.length / itemsPerPage)}
               </span>
               <Button
                 variant="outline"
                 className="bg-card border border-border rounded-xl font-bold hover:bg-muted"
                 onClick={() =>
                   setCurrentPage((prev) =>
-                    prev < Math.ceil(filteredPayments.length / itemsPerPage) ? prev + 1 : prev
+                    prev < Math.ceil(groupedPayments.length / itemsPerPage) ? prev + 1 : prev
                   )
                 }
-                disabled={currentPage >= Math.ceil(filteredPayments.length / itemsPerPage)}
+                disabled={currentPage >= Math.ceil(groupedPayments.length / itemsPerPage)}
               >
                 Siguiente
               </Button>

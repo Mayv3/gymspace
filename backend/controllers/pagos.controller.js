@@ -1,6 +1,7 @@
 import {
     getPagosFromSheet,
     appendPagoToSheet,
+    appendPagosLoteToSheet,
     updatePagoByID,
     deletePagoByID,
     getAlumnosFromSheet,
@@ -10,6 +11,7 @@ import {
     appendRegistroPuntoToSheet
 } from '../services/googleSheets.js';
 import supabase from '../db/supabase.js';
+import { randomUUID } from 'node:crypto';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat.js';
 import "dayjs/locale/es.js";
@@ -552,6 +554,132 @@ export const addPago = async (req, res) => {
     return;
   } catch (error) {
     console.error("Error al registrar pago:", error);
+    res.status(500).json({ message: "Error al registrar el pago" });
+  }
+};
+
+
+// POST /api/pagos/lote: un pago con varios ítems (ej. pase libre + Powerade + barrita).
+// Se guarda una fila por unidad, igual que si se hubieran cargado por separado, así las
+// estadísticas por Tipo, la caja y las ventas por ítem no cambian. Cada ítem trae su propio
+// método de pago (puede pagar una parte en efectivo y otra por MP).
+// A diferencia de mandar N POST /api/pagos en paralelo, acá los coins se suman en UN solo
+// update del alumno: con varios POST simultáneos uno pisaba el saldo del otro.
+export const addPagosLote = async (req, res) => {
+  try {
+    const { items, ...base } = req.body || {};
+
+    if (
+      !base["Socio DNI"] ||
+      !base.Nombre ||
+      !base["Fecha de Pago"] ||
+      !base["Fecha de Vencimiento"]
+    ) {
+      return res.status(400).json({ message: "Faltan campos obligatorios" });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: "El pago no tiene ítems" });
+    }
+
+    const esPlan = (tipo) => ["GIMNASIO", "CLASE"].includes(String(tipo || "").toUpperCase());
+
+    for (const item of items) {
+      const monto = Number(item.Monto);
+      const cantidad = Number(item.Cantidad ?? 1);
+      if (!item.Ultimo_Plan || !item["Método de Pago"] || !(monto > 0)) {
+        return res.status(400).json({ message: "Cada ítem necesita nombre, método y un monto mayor a 0" });
+      }
+      if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 50) {
+        return res.status(400).json({ message: "Cantidad inválida" });
+      }
+    }
+
+    const planes = items.filter((i) => esPlan(i.Tipo));
+    if (planes.length > 1 || planes.some((p) => Number(p.Cantidad ?? 1) !== 1)) {
+      return res.status(400).json({ message: "Solo puede haber un plan de gimnasio o clase por pago" });
+    }
+
+    // Una fila por unidad: 2 Powerade = 2 filas, como cuando se cargaban de a una.
+    const filas = items.flatMap((item) =>
+      Array.from({ length: Number(item.Cantidad ?? 1) }, () => ({
+        ...base,
+        // El vencimiento elegido para el plan no se copia a los productos: cada ítem trae el suyo.
+        "Fecha de Vencimiento": item["Fecha de Vencimiento"] || base["Fecha de Vencimiento"],
+        Monto: item.Monto,
+        "Método de Pago": item["Método de Pago"],
+        Tipo: item.Tipo || "",
+        Ultimo_Plan: item.Ultimo_Plan,
+        Clases_pagadas: item.Clases_pagadas,
+      }))
+    );
+
+    const operacionId = randomUUID();
+
+    const [guardados, alumno, coinsPorPlan] = await Promise.all([
+      appendPagosLoteToSheet(filas, operacionId),
+      getAlumnoByDNI(base["Socio DNI"]),
+      obtenerCoinsPorPlan(),
+    ]);
+
+    if (!alumno) {
+      return res.status(201).json({
+        message: "Pago registrado. Alumno no encontrado para actualizar coins/plan.",
+        operacionId,
+        coinsSumados: 0,
+      });
+    }
+
+    const esAlumnoPrueba = String(base["Socio DNI"]) === DNI_PRUEBA;
+
+    // Coins por fila, con las mismas reglas que addPago.
+    const coinsPorFila = guardados.map((pago) =>
+      esAlumnoPrueba
+        ? 0
+        : esPlan(pago.Tipo)
+          ? calcularCoinsPorPago(alumno, pago, coinsPorPlan)
+          : Number(coinsPorPlan[pago.Ultimo_Plan] ?? 0)
+    );
+    const coinsASumar = coinsPorFila.reduce((a, b) => a + b, 0);
+
+    const gymCoinsNuevos = parseInt(alumno["GymCoins"] || "0", 10) + coinsASumar;
+
+    const alumnoPatch = { gymcoins: gymCoinsNuevos };
+    const plan = guardados.find((p) => esPlan(p.Tipo));
+    if (plan) {
+      alumnoPatch.Plan = plan.Ultimo_Plan || "";
+      alumnoPatch.Fecha_vencimiento = plan["Fecha de Vencimiento"];
+      if (plan.Clases_pagadas !== undefined) {
+        alumnoPatch.Clases_pagadas = plan.Clases_pagadas;
+      }
+      alumnoPatch.Clases_realizadas = 0;
+    }
+
+    await updateAlumnoByDNI(alumno.DNI, alumnoPatch);
+
+    res.status(201).json({
+      message: "Pago registrado correctamente y coins actualizados",
+      operacionId,
+      pagos: guardados.length,
+      coinsSumados: coinsASumar,
+      coinsTotales: gymCoinsNuevos,
+    });
+
+    // Un registro de puntos por fila, con su PagoID: así borrar un ítem descuenta solo sus puntos.
+    guardados.forEach((pago, i) => {
+      if (coinsPorFila[i] <= 0) return;
+      appendRegistroPuntoToSheet({
+        DNI: base["Socio DNI"],
+        Nombre: base.Nombre,
+        Puntos: coinsPorFila[i],
+        Motivo: `Pago del plan ${pago.Ultimo_Plan}`,
+        Responsable: base.Responsable,
+        PagoID: String(pago.id),
+      }).catch((err) =>
+        console.error("Error al registrar puntos (background):", err)
+      );
+    });
+  } catch (error) {
+    console.error("Error al registrar pago en lote:", error);
     res.status(500).json({ message: "Error al registrar el pago" });
   }
 };

@@ -306,6 +306,49 @@ export async function appendPagoToSheet(pago) {
   return { id: data.id, ...pago };
 }
 
+// Varios ítems de una misma operación (ej. pase + Powerade + barrita). Un solo INSERT con todas
+// las filas: Postgres lo guarda entero o no guarda nada. Las filas comparten `operacion_id`.
+// Si la columna todavía no existe (falta correr db/pagos_operacion_id.sql), se guarda igual sin ella.
+export async function appendPagosLoteToSheet(pagos, operacionId) {
+  const hora = new Date().toLocaleTimeString("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  const filas = pagos.map((pago) => ({
+    socio_dni: pago["Socio DNI"] || "",
+    nombre: pago.Nombre || "",
+    monto: Number(pago.Monto || 0),
+    metodo_de_pago: pago["Método de Pago"] ?? "",
+    fecha_de_pago: toISODate(pago["Fecha de Pago"] ?? ""),
+    fecha_de_vencimiento: toISODate(pago["Fecha de Vencimiento"] ?? ""),
+    responsable: pago.Responsable || "",
+    turno: pago.Turno || "",
+    hora,
+    tipo: pago.Tipo || "",
+    ultimo_plan: pago.Ultimo_Plan || "",
+  }));
+
+  const insertar = (rows) => supabase.from("pagos").insert(rows).select("id");
+
+  let { data, error } = await insertar(filas.map((f) => ({ ...f, operacion_id: operacionId })));
+
+  const faltaColumna =
+    error && (error.code === "PGRST204" || error.code === "42703") &&
+    String(error.message || "").includes("operacion_id");
+  if (faltaColumna) {
+    console.warn("pagos.operacion_id no existe todavía: se guarda el lote sin agrupar");
+    ({ data, error } = await insertar(filas));
+  }
+
+  if (error) throw error;
+
+  // El INSERT devuelve las filas en el mismo orden en que se mandaron.
+  return data.map((row, i) => ({ id: row.id, ...pagos[i], Hora: hora }));
+}
+
 export async function updatePagoByID(id, nuevosDatos) {
   noDisponible('Editar pagos');
 }

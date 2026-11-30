@@ -4,6 +4,7 @@ import {
     getTodosLosPagos,
     getPagosPorMes,
     addPago,
+    addPagosLote,
     getFacturacionPorMes,
     getFacturacionPorMetodo,
     getFacturacionPorMetodoYMes,
@@ -33,6 +34,7 @@ router.get('/facturacion/anual', getFacturacionAnual)
 router.get("/ultima-semana", getPagosUltimaSemana);
 
 router.post('/', addPago);
+router.post('/lote', addPagosLote); // un pago con varios ítems
 router.put('/:id', updatePago);
 router.delete('/:id', deletePago);
 
