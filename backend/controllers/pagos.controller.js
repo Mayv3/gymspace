@@ -636,19 +636,50 @@ export const addPagosLote = async (req, res) => {
     }
     const { Deuda: _deuda, ...baseFila } = base;
 
+    // Plan pagado con dos métodos (mitad efectivo, mitad MP): `Division` es la parte que va
+    // por el otro método. Se guarda como una segunda fila del mismo plan, sin coins, para que
+    // la caja de cada método cuadre; plan, vencimiento y coins se aplican una sola vez.
+    for (const item of items) {
+      if (!item.Division) continue;
+      const parte = Number(item.Division.Monto);
+      const resto = Number(item.Monto) - parte - (itemSaldo === item ? saldo : 0);
+      const metodoParte = item.Division["Método de Pago"];
+      if (
+        !esPlan(item.Tipo) ||
+        !(parte > 0) ||
+        !(resto > 0) ||
+        !metodoParte ||
+        metodoParte === item["Método de Pago"]
+      ) {
+        return res.status(400).json({ message: "La división del pago tiene que ser de un plan, con otro método y por un monto menor al precio" });
+      }
+    }
+
     // Una fila por unidad: 2 Powerade = 2 filas, como cuando se cargaban de a una.
-    const filas = items.flatMap((item, idx) =>
-      Array.from({ length: Number(item.Cantidad ?? 1) }, (_, unidad) => ({
+    const filas = items.flatMap((item) => {
+      const parte = item.Division ? Number(item.Division.Monto) : 0;
+      const unidades = Array.from({ length: Number(item.Cantidad ?? 1) }, (_, unidad) => ({
         ...baseFila,
         // El vencimiento elegido para el plan no se copia a los productos: cada ítem trae el suyo.
         "Fecha de Vencimiento": item["Fecha de Vencimiento"] || base["Fecha de Vencimiento"],
-        Monto: itemSaldo === item && unidad === 0 ? String(Number(item.Monto) - saldo) : item.Monto,
+        Monto: unidad === 0 && (itemSaldo === item || parte)
+          ? String(Number(item.Monto) - (itemSaldo === item ? saldo : 0) - parte)
+          : item.Monto,
         "Método de Pago": item["Método de Pago"],
         Tipo: item.Tipo || "",
         Ultimo_Plan: item.Ultimo_Plan,
         Clases_pagadas: item.Clases_pagadas,
-      }))
-    );
+      }));
+      if (parte) {
+        unidades.push({
+          ...unidades[0],
+          Monto: String(parte),
+          "Método de Pago": item.Division["Método de Pago"],
+          _sinCoins: true, // misma compra: los coins ya los suma la primera fila
+        });
+      }
+      return unidades;
+    });
 
     const operacionId = randomUUID();
 
@@ -701,7 +732,7 @@ export const addPagosLote = async (req, res) => {
 
     // Coins por fila, con las mismas reglas que addPago.
     const coinsPorFila = guardados.map((pago) =>
-      esAlumnoPrueba
+      esAlumnoPrueba || pago._sinCoins
         ? 0
         : esPlan(pago.Tipo)
           ? calcularCoinsPorPago(alumno, pago, coinsPorPlan)

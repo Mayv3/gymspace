@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { motion } from "framer-motion"
-import { AlertCircle, AlertTriangle, CalendarClock, Check, CreditCard, Loader2, Minus, Plus, Search, Wallet, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, CalendarClock, Check, CreditCard, Loader2, Minus, Plus, Search, Split, Wallet, X } from "lucide-react"
 import { DatePicker } from "../../date-picker"
 import { notify } from '@/lib/toast'
 import { FormEnterToTab } from "@/components/FormEnterToTab"
@@ -40,6 +40,7 @@ const METODOS: { value: Metodo; label: string; corto: string }[] = [
   { value: "Tarjeta", label: "Mercado Pago / otro", corto: "MP" },
 ]
 const corto = (m: Metodo) => METODOS.find(x => x.value === m)!.corto
+const otroMetodo = (m: Metodo): Metodo => (m === "Efectivo" ? "Tarjeta" : "Efectivo")
 
 interface Item {
   key: number
@@ -52,6 +53,7 @@ interface Item {
   numeroClases: number
   deudaId?: string // ítem que cobra una deuda existente (se marca Pagada al registrar)
   motivo?: string  // motivo de esa deuda, para reconocerla en la lista
+  division?: string // plan pagado con dos métodos: lo que va por el otro método
 }
 
 interface DeudaPendiente {
@@ -60,6 +62,24 @@ interface DeudaPendiente {
   Motivo: string
   Fecha: string
 }
+
+// Chip de método (Efectivo / MP) de un ítem; se toca para cambiarlo.
+const MetodoChip = ({ metodo, onClick, label }: { metodo: Metodo; onClick: () => void; label: string }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-label={label}
+    title="Cambiar método de pago"
+    className={cn(
+      "rounded-full border px-2.5 py-0.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+      metodo === "Efectivo"
+        ? "border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+        : "border-sky-600/30 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
+    )}
+  >
+    {corto(metodo)}
+  </button>
+)
 
 // Tipo del pago de una deuda: suma en Gimnasio o en Clases en los totales del turno.
 type TipoDeuda = "DEUDA GIMNASIO" | "DEUDA CLASES"
@@ -70,6 +90,19 @@ const esPlan = (tipo: string) => ["GIMNASIO", "CLASE"].includes((tipo || "").toU
 const pesos = (n: number) => `$${n.toLocaleString("es-AR", { maximumFractionDigits: 2 })}`
 const subtotal = (i: Item) => (Number(i.precio) || 0) * i.cantidad
 const normalizar = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+
+// Accesos rápidos de Registrar pago: lo que más se cobra, a un toque. Van por ID del catálogo
+// (Planes); si alguno se borra del catálogo, su botón simplemente no aparece.
+const ACCESOS_RAPIDOS: { id: string; label: string }[] = [
+  { id: "42", label: "PERSONALIZADO" },    // pase libre de sala
+  { id: "75", label: "PERSONALIZADO x2" }, // 2 veces x semana PERSONALIZADO
+  { id: "76", label: "PERSONALIZADO x3" }, // 3 veces x semana PERSONALIZADO
+  { id: "56", label: "Funcional x2" },
+  { id: "52", label: "Funcional x3" },
+  { id: "86", label: "Monster" },         // producto
+  { id: "85", label: "Gatorade" },        // producto
+  { id: "104", label: "Powerlifting" },
+]
 
 // Tope de sugerencias; la lista scrollea si no entran todas.
 const MAX_SUGERENCIAS = 30
@@ -279,11 +312,24 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
   const saldoAplicado = dejaDeuda && saldoValido ? saldoNum : 0
   const abona = total - saldoAplicado
 
+  // Lo que paga cada ítem, ya sin el saldo que queda debiendo.
+  const pagaItem = (i: Item) => subtotal(i) - (i === itemSaldo ? saldoAplicado : 0)
+  const parteDividida = (i: Item) => (i.division !== undefined ? Number(i.division) || 0 : 0)
+  // Un plan dividido aporta una parte a su método y el resto al otro.
+  const divisionValida = (i: Item) => {
+    const parte = parteDividida(i)
+    return parte > 0 && parte < pagaItem(i)
+  }
+
   const porMetodo = METODOS
     .map(m => ({
       ...m,
-      monto: items.filter(i => i.metodo === m.value).reduce((a, i) => a + subtotal(i), 0)
-        - (itemSaldo?.metodo === m.value ? saldoAplicado : 0),
+      monto: items.reduce((acc, i) => {
+        const parte = divisionValida(i) ? parteDividida(i) : 0
+        if (i.metodo === m.value) return acc + pagaItem(i) - parte
+        if (otroMetodo(i.metodo) === m.value) return acc + parte
+        return acc
+      }, 0),
     }))
     .filter(m => m.monto > 0)
   const mixto = porMetodo.length > 1
@@ -541,6 +587,11 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
       setItemsError("Cada ítem necesita un precio mayor a $0.")
       return
     }
+    const malDividido = items.find(i => i.division !== undefined && !divisionValida(i))
+    if (malDividido) {
+      setItemsError(`Revisá cómo se divide ${malDividido.nombre}: la parte con ${corto(otroMetodo(malDividido.metodo))} tiene que ser mayor a $0 y menor a ${pesos(pagaItem(malDividido))}.`)
+      return
+    }
     // Si quitaron todos los ítems a los que se les puede dejar saldo, "Queda debiendo" no aplica.
     const conSaldo = dejaDeuda && !!itemSaldo
     if (conSaldo && itemSaldo) {
@@ -583,6 +634,9 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
         "Clases_pagadas": i.numeroClases,
         ...(esPlan(i.tipo) ? { "Fecha de Vencimiento": formData.expirationDate } : {}),
         ...(i.deudaId ? { "DeudaID": i.deudaId } : {}),
+        ...(i.division !== undefined
+          ? { "Division": { Monto: parteDividida(i), "Método de Pago": otroMetodo(i.metodo) } }
+          : {}),
       })),
       // Pago parcial: el backend descuenta el saldo de ese ítem y crea la deuda.
       "Deuda": conSaldo && itemSaldo
@@ -810,20 +864,30 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                         </div>
 
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => actualizarItem(item.key, { metodo: item.metodo === "Efectivo" ? "Tarjeta" : "Efectivo" })}
-                            aria-label={`Método de ${item.nombre}: ${corto(item.metodo)}. Tocar para cambiar`}
-                            title="Cambiar método de pago"
-                            className={cn(
-                              "rounded-full border px-2.5 py-0.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                              item.metodo === "Efectivo"
-                                ? "border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
-                                : "border-sky-600/30 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
-                            )}
-                          >
-                            {corto(item.metodo)}
-                          </button>
+                          <MetodoChip
+                            metodo={item.metodo}
+                            onClick={() => actualizarItem(item.key, { metodo: otroMetodo(item.metodo) })}
+                            label={`Método de ${item.nombre}: ${corto(item.metodo)}. Tocar para cambiar`}
+                          />
+
+                          {item.division !== undefined ? (
+                            <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                              {divisionValida(item) ? pesos(pagaItem(item) - parteDividida(item)) : "—"}
+                            </span>
+                          ) : esPlan(item.tipo) && !item.deudaId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                actualizarItem(item.key, { division: String(Math.round(pagaItem(item) / 2)) })
+                                setTimeout(() => document.getElementById(`division-${item.key}`)?.focus(), 0)
+                              }}
+                              title="Pagar una parte con efectivo y otra con Mercado Pago"
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                            >
+                              <Split className="h-3 w-3" aria-hidden />
+                              Dividir
+                            </button>
+                          )}
 
                           {!esPlan(item.tipo) && (
                             <div className="flex items-center rounded-lg border border-border">
@@ -867,6 +931,47 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                             </div>
                           </div>
                         </div>
+
+                        {item.division !== undefined && (
+                          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-dashed border-border pt-2">
+                            <MetodoChip
+                              metodo={otroMetodo(item.metodo)}
+                              // Tocar cualquiera de los dos chips intercambia los métodos de las dos partes.
+                              onClick={() => actualizarItem(item.key, { metodo: otroMetodo(item.metodo) })}
+                              label={`Segunda parte de ${item.nombre}: ${corto(otroMetodo(item.metodo))}. Tocar para intercambiar`}
+                            />
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <div className="relative w-28">
+                                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+                                <Input
+                                  id={`division-${item.key}`}
+                                  type="number"
+                                  min="0"
+                                  inputMode="decimal"
+                                  aria-label={`Parte de ${item.nombre} con ${corto(otroMetodo(item.metodo))}`}
+                                  aria-invalid={item.division !== "" && !divisionValida(item)}
+                                  value={item.division}
+                                  onChange={(e) => actualizarItem(item.key, { division: e.target.value })}
+                                  className="h-8 pl-6 text-right tabular-nums"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => actualizarItem(item.key, { division: undefined })}
+                                aria-label="Quitar división: todo con un solo método"
+                                title="Pagar todo con un solo método"
+                                className="-mr-1 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                            {item.division !== "" && !divisionValida(item) && (
+                              <p className="w-full text-xs font-medium text-rose-600 dark:text-rose-400">
+                                Tiene que ser mayor a $0 y menor a {pesos(pagaItem(item))}.
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </li>
                     )
                   })}
@@ -943,6 +1048,35 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                   className="pl-8"
                 />
               </Sugerencias>
+
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Accesos rápidos">
+                {ACCESOS_RAPIDOS.map(acceso => {
+                  const p = planes.find(x => String(x.ID) === acceso.id)
+                  if (!p) return null
+                  const enPago = items.some(i => i.planId === p.ID)
+                  // Un plan bloquea a los otros planes; los productos se pueden sumar de a uno.
+                  const bloqueado = esPlan(p.Tipo) && !!plan && !enPago
+                  return (
+                    <button
+                      key={acceso.id}
+                      type="button"
+                      onClick={() => agregarItem(p.ID)}
+                      disabled={bloqueado || (enPago && esPlan(p.Tipo))}
+                      title={`${p["Plan o Producto"]} · ${pesos(Number(p.Precio) || 0)}`}
+                      aria-pressed={enPago}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed",
+                        enPago
+                          ? "border-brand-500/40 bg-brand-500/10 text-brand-700 dark:text-brand-300"
+                          : "border-border bg-card text-foreground hover:border-brand-500/40 hover:bg-brand-500/5 disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-card"
+                      )}
+                    >
+                      {enPago ? <Check className="h-3 w-3" aria-hidden /> : <Plus className="h-3 w-3 text-muted-foreground" aria-hidden />}
+                      {acceso.label}
+                    </button>
+                  )
+                })}
+              </div>
 
               {itemsError && <p role="alert" className="text-sm font-medium text-rose-600 dark:text-rose-400">{itemsError}</p>}
             </div>

@@ -204,3 +204,51 @@ test('si falla marcar la deuda, el pago queda guardado y vuelve un aviso', async
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.avisos.length, 1);
 });
+
+// ---- Plan pagado con dos métodos ----
+
+const personalizado = { Ultimo_Plan: 'Pase libre', Tipo: 'GIMNASIO', Monto: '58000', 'Método de Pago': 'Efectivo', Clases_pagadas: 50, Cantidad: 1 };
+
+test('dividir: guarda dos filas del plan, una por método, y suma coins una sola vez', async () => {
+  const res = await enviar({
+    ...base,
+    items: [{ ...personalizado, Division: { Monto: 29000, 'Método de Pago': 'Tarjeta' } }],
+  });
+  assert.equal(res.statusCode, 201);
+
+  const [filas] = appendPagosLoteToSheet.mock.calls[0].arguments;
+  assert.deepEqual(
+    filas.map((f) => [f.Ultimo_Plan, f.Tipo, f.Monto, f['Método de Pago']]),
+    [
+      ['Pase libre', 'GIMNASIO', '29000', 'Efectivo'],
+      ['Pase libre', 'GIMNASIO', '29000', 'Tarjeta'],
+    ]
+  );
+
+  const [, patch] = updateAlumnoByDNI.mock.calls[0].arguments;
+  assert.equal(patch.gymcoins, 80); // 50 + 30 del plan, no 50 + 60
+  assert.equal(patch.Plan, 'Pase libre');
+  assert.equal(appendRegistroPuntoToSheet.mock.callCount(), 1);
+});
+
+test('dividir y quedar debiendo a la vez: el resto sale de la primera fila', async () => {
+  await enviar({
+    ...base,
+    items: [{ ...personalizado, Division: { Monto: 20000, 'Método de Pago': 'Tarjeta' } }],
+    Deuda: { Monto: 8000, Motivo: 'Saldo', Item: 0 },
+  });
+  const [filas] = appendPagosLoteToSheet.mock.calls[0].arguments;
+  assert.deepEqual(filas.map((f) => [f.Monto, f['Método de Pago']]), [['30000', 'Efectivo'], ['20000', 'Tarjeta']]);
+});
+
+test('dividir: rechaza el mismo método, un producto o una parte igual al precio', async () => {
+  const casos = [
+    [{ ...personalizado, Division: { Monto: 29000, 'Método de Pago': 'Efectivo' } }],
+    [{ ...barrita, Division: { Monto: 1000, 'Método de Pago': 'Tarjeta' } }],
+    [{ ...personalizado, Division: { Monto: 58000, 'Método de Pago': 'Tarjeta' } }],
+  ];
+  for (const items of casos) {
+    assert.equal((await enviar({ ...base, items })).statusCode, 400);
+  }
+  assert.equal(appendPagosLoteToSheet.mock.callCount(), 0);
+});
