@@ -619,6 +619,25 @@ export async function appendDeudaToSheet(deuda) {
   };
 }
 
+// Varias deudas por ID (para cobrarlas desde Registrar pago).
+export async function getDeudasByIDs(ids) {
+  if (!ids.length) return [];
+  const { data, error } = await supabase
+    .from("deudas")
+    .select("id, dni, tipo, monto, estado")
+    .in("id", ids.map(Number));
+
+  if (error) throw error;
+
+  return data.map((d) => ({
+    ID: String(d.id),
+    DNI: d.dni || "",
+    Tipo: d.tipo || "",
+    Monto: String(d.monto || ""),
+    Estado: d.estado || "",
+  }));
+}
+
 export async function updateDeudaByID(id, nuevosDatos) {
   const patch = {};
 

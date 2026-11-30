@@ -2,6 +2,9 @@ import {
     getPagosFromSheet,
     appendPagoToSheet,
     appendPagosLoteToSheet,
+    appendDeudaToSheet,
+    getDeudasByIDs,
+    updateDeudaByID,
     updatePagoByID,
     deletePagoByID,
     getAlumnosFromSheet,
@@ -599,13 +602,47 @@ export const addPagosLote = async (req, res) => {
       return res.status(400).json({ message: "Solo puede haber un plan de gimnasio o clase por pago" });
     }
 
+    // Cobro de deudas existentes: el ítem trae DeudaID. Se valida todo ANTES de guardar nada.
+    const itemsDeuda = items.filter((i) => i.DeudaID);
+    if (itemsDeuda.length) {
+      const ids = itemsDeuda.map((i) => String(i.DeudaID));
+      if (new Set(ids).size !== ids.length) {
+        return res.status(400).json({ message: "La misma deuda está dos veces en el pago" });
+      }
+      const deudas = await getDeudasByIDs(ids);
+      for (const item of itemsDeuda) {
+        const deuda = deudas.find((d) => d.ID === String(item.DeudaID));
+        const valida =
+          deuda &&
+          deuda.DNI === String(base["Socio DNI"]) &&
+          deuda.Tipo === "El alumno le debe al gimnasio" &&
+          deuda.Estado === "No pagado" &&
+          Number(deuda.Monto) === Number(item.Monto) &&
+          Number(item.Cantidad ?? 1) === 1;
+        if (!valida) {
+          return res.status(400).json({ message: "Una de las deudas ya no está pendiente o cambió. Volvé a elegir al socio." });
+        }
+      }
+    }
+
+    // Pago parcial: el socio queda debiendo `Deuda.Monto` del ítem `Deuda.Item`.
+    // Esa unidad se guarda por lo que realmente pagó y se crea la deuda por el saldo.
+    const saldo = base.Deuda ? Number(base.Deuda.Monto) : 0;
+    const itemSaldo = base.Deuda ? items[Number(base.Deuda.Item)] : null;
+    if (base.Deuda) {
+      if (!itemSaldo || itemSaldo.DeudaID || !(saldo > 0) || saldo >= Number(itemSaldo.Monto) || !String(base.Deuda.Motivo || "").trim()) {
+        return res.status(400).json({ message: "El saldo que queda debiendo tiene que ser mayor a $0, menor al precio del ítem y llevar un motivo" });
+      }
+    }
+    const { Deuda: _deuda, ...baseFila } = base;
+
     // Una fila por unidad: 2 Powerade = 2 filas, como cuando se cargaban de a una.
-    const filas = items.flatMap((item) =>
-      Array.from({ length: Number(item.Cantidad ?? 1) }, () => ({
-        ...base,
+    const filas = items.flatMap((item, idx) =>
+      Array.from({ length: Number(item.Cantidad ?? 1) }, (_, unidad) => ({
+        ...baseFila,
         // El vencimiento elegido para el plan no se copia a los productos: cada ítem trae el suyo.
         "Fecha de Vencimiento": item["Fecha de Vencimiento"] || base["Fecha de Vencimiento"],
-        Monto: item.Monto,
+        Monto: itemSaldo === item && unidad === 0 ? String(Number(item.Monto) - saldo) : item.Monto,
         "Método de Pago": item["Método de Pago"],
         Tipo: item.Tipo || "",
         Ultimo_Plan: item.Ultimo_Plan,
@@ -621,11 +658,42 @@ export const addPagosLote = async (req, res) => {
       obtenerCoinsPorPlan(),
     ]);
 
+    // Deudas: los pagos ya están guardados. Si algo de esto falla no se deshace el pago:
+    // se avisa para que lo corrijan a mano en Deudas.
+    const avisos = [];
+    for (const item of itemsDeuda) {
+      try {
+        await updateDeudaByID(String(item.DeudaID), { Estado: "Pagado" });
+      } catch (err) {
+        console.error("Error al marcar deuda como pagada:", err);
+        avisos.push(`El pago se guardó, pero no se pudo marcar como pagada la deuda de $${item.Monto}. Marcala a mano en Deudas.`);
+      }
+    }
+    let deudaCreada = null;
+    if (base.Deuda) {
+      try {
+        deudaCreada = await appendDeudaToSheet({
+          DNI: base["Socio DNI"],
+          Nombre: base.Nombre,
+          Tipo: "El alumno le debe al gimnasio",
+          Monto: saldo,
+          Motivo: String(base.Deuda.Motivo).trim(),
+          Fecha: dayjs().format("DD/MM/YYYY"),
+          Estado: "No pagado",
+          Responsable: base.Responsable,
+        });
+      } catch (err) {
+        console.error("Error al crear la deuda del saldo:", err);
+        avisos.push(`El pago se guardó, pero no se pudo crear la deuda de $${saldo}. Cargala a mano en Deudas.`);
+      }
+    }
+
     if (!alumno) {
       return res.status(201).json({
         message: "Pago registrado. Alumno no encontrado para actualizar coins/plan.",
         operacionId,
         coinsSumados: 0,
+        avisos,
       });
     }
 
@@ -662,6 +730,9 @@ export const addPagosLote = async (req, res) => {
       pagos: guardados.length,
       coinsSumados: coinsASumar,
       coinsTotales: gymCoinsNuevos,
+      deudaCreada: deudaCreada?.ID ?? null,
+      deudasPagadas: itemsDeuda.length,
+      avisos,
     });
 
     // Un registro de puntos por fila, con su PagoID: así borrar un ítem descuenta solo sus puntos.

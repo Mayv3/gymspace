@@ -13,6 +13,9 @@ const getAlumnoByDNI = mock.fn(async () => ({
 }));
 const updateAlumnoByDNI = mock.fn(async () => {});
 const appendRegistroPuntoToSheet = mock.fn(async () => {});
+const appendDeudaToSheet = mock.fn(async (d) => ({ ID: '900', ...d }));
+const updateDeudaByID = mock.fn(async () => true);
+const getDeudasByIDs = mock.fn(async () => []);
 const getPlanesFromSheet = mock.fn(async () => [
   { 'Plan o Producto': 'Pase libre', Coins: '30' },
   { 'Plan o Producto': 'Powerade', Coins: '5' },
@@ -32,6 +35,9 @@ mock.module(new URL('../services/googleSheets.js', import.meta.url).href, {
     getPlanesFromSheet,
     updateAlumnoByDNI,
     appendRegistroPuntoToSheet,
+    appendDeudaToSheet,
+    updateDeudaByID,
+    getDeudasByIDs,
   },
 });
 const { addPagosLote } = await import('../controllers/pagos.controller.js');
@@ -56,7 +62,7 @@ const powerade = { Ultimo_Plan: 'Powerade', Tipo: 'PRODUCTO', Monto: '8000', 'M�
 const barrita = { Ultimo_Plan: 'Barrita', Tipo: 'PRODUCTO', Monto: '2000', 'Método de Pago': 'Efectivo', Cantidad: 1 };
 
 beforeEach(() => {
-  for (const fn of [appendPagosLoteToSheet, getAlumnoByDNI, updateAlumnoByDNI, appendRegistroPuntoToSheet]) {
+  for (const fn of [appendPagosLoteToSheet, getAlumnoByDNI, updateAlumnoByDNI, appendRegistroPuntoToSheet, appendDeudaToSheet, updateDeudaByID, getDeudasByIDs]) {
     fn.mock.resetCalls();
   }
 });
@@ -129,4 +135,72 @@ test('rechaza un pago sin ítems o con un ítem sin método', async () => {
   assert.equal((await enviar({ ...base, items: [] })).statusCode, 400);
   assert.equal((await enviar({ ...base, items: [{ ...barrita, 'Método de Pago': '' }] })).statusCode, 400);
   assert.equal(appendPagosLoteToSheet.mock.callCount(), 0);
+});
+
+// ---- Deudas ----
+
+test('queda debiendo: guarda lo que pagó y crea la deuda por el saldo', async () => {
+  const res = await enviar({
+    ...base,
+    items: [pase, barrita],
+    Deuda: { Monto: 10000, Motivo: 'Saldo Pase libre', Item: 0 },
+  });
+  assert.equal(res.statusCode, 201);
+
+  const [filas] = appendPagosLoteToSheet.mock.calls[0].arguments;
+  assert.deepEqual(filas.map((f) => [f.Ultimo_Plan, f.Monto]), [['Pase libre', '30000'], ['Barrita', '2000']]);
+  assert.ok(filas.every((f) => !('Deuda' in f)));
+
+  const [deuda] = appendDeudaToSheet.mock.calls[0].arguments;
+  assert.equal(deuda.Monto, 10000);
+  assert.equal(deuda.Tipo, 'El alumno le debe al gimnasio');
+  assert.equal(deuda.Estado, 'No pagado');
+  assert.equal(deuda.Motivo, 'Saldo Pase libre');
+  assert.equal(res.body.deudaCreada, '900');
+});
+
+test('queda debiendo: rechaza un saldo igual o mayor al precio del ítem', async () => {
+  const res = await enviar({ ...base, items: [pase], Deuda: { Monto: 40000, Motivo: 'Saldo', Item: 0 } });
+  assert.equal(res.statusCode, 400);
+  assert.equal(appendPagosLoteToSheet.mock.callCount(), 0);
+  assert.equal(appendDeudaToSheet.mock.callCount(), 0);
+});
+
+const deudaItem = { Ultimo_Plan: 'PAGO DE DEUDA GIMNASIO', Tipo: 'DEUDA GIMNASIO', Monto: '15000', 'Método de Pago': 'Efectivo', DeudaID: '77', Cantidad: 1 };
+
+test('cobrar deuda: guarda el pago y marca la deuda como pagada', async () => {
+  getDeudasByIDs.mock.mockImplementationOnce(async () => [
+    { ID: '77', DNI: '38123456', Tipo: 'El alumno le debe al gimnasio', Monto: '15000', Estado: 'No pagado' },
+  ]);
+  const res = await enviar({ ...base, items: [deudaItem] });
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(updateDeudaByID.mock.calls[0].arguments, ['77', { Estado: 'Pagado' }]);
+  const [filas] = appendPagosLoteToSheet.mock.calls[0].arguments;
+  assert.equal(filas[0].Tipo, 'DEUDA GIMNASIO');
+  assert.ok(!('DeudaID' in filas[0]));
+});
+
+test('cobrar deuda: si ya estaba pagada o es de otro socio, no guarda nada', async () => {
+  getDeudasByIDs.mock.mockImplementationOnce(async () => [
+    { ID: '77', DNI: '38123456', Tipo: 'El alumno le debe al gimnasio', Monto: '15000', Estado: 'Pagado' },
+  ]);
+  assert.equal((await enviar({ ...base, items: [deudaItem] })).statusCode, 400);
+
+  getDeudasByIDs.mock.mockImplementationOnce(async () => [
+    { ID: '77', DNI: '99999999', Tipo: 'El alumno le debe al gimnasio', Monto: '15000', Estado: 'No pagado' },
+  ]);
+  assert.equal((await enviar({ ...base, items: [deudaItem] })).statusCode, 400);
+
+  assert.equal(appendPagosLoteToSheet.mock.callCount(), 0);
+  assert.equal(updateDeudaByID.mock.callCount(), 0);
+});
+
+test('si falla marcar la deuda, el pago queda guardado y vuelve un aviso', async () => {
+  getDeudasByIDs.mock.mockImplementationOnce(async () => [
+    { ID: '77', DNI: '38123456', Tipo: 'El alumno le debe al gimnasio', Monto: '15000', Estado: 'No pagado' },
+  ]);
+  updateDeudaByID.mock.mockImplementationOnce(async () => { throw new Error('timeout'); });
+  const res = await enviar({ ...base, items: [deudaItem] });
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.avisos.length, 1);
 });

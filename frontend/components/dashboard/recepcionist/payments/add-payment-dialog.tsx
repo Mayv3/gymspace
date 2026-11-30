@@ -17,6 +17,7 @@ import {
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 import { motion } from "framer-motion"
 import { AlertCircle, AlertTriangle, CalendarClock, Check, CreditCard, Loader2, Minus, Plus, Search, Wallet, X } from "lucide-react"
 import { DatePicker } from "../../date-picker"
@@ -49,23 +50,74 @@ interface Item {
   cantidad: number
   metodo: Metodo
   numeroClases: number
+  deudaId?: string // ítem que cobra una deuda existente (se marca Pagada al registrar)
+  motivo?: string  // motivo de esa deuda, para reconocerla en la lista
 }
+
+interface DeudaPendiente {
+  ID: string
+  Monto: number
+  Motivo: string
+  Fecha: string
+}
+
+// Tipo del pago de una deuda: suma en Gimnasio o en Clases en los totales del turno.
+type TipoDeuda = "DEUDA GIMNASIO" | "DEUDA CLASES"
+const tipoDeudaSugerido = (motivo: string): TipoDeuda =>
+  /clase/i.test(motivo) ? "DEUDA CLASES" : "DEUDA GIMNASIO"
 
 const esPlan = (tipo: string) => ["GIMNASIO", "CLASE"].includes((tipo || "").toUpperCase())
 const pesos = (n: number) => `$${n.toLocaleString("es-AR", { maximumFractionDigits: 2 })}`
 const subtotal = (i: Item) => (Number(i.precio) || 0) * i.cantidad
 const normalizar = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
 
-// Pocas sugerencias para que la lista entre entera sin scroll propio: dentro de un modal,
-// la rueda del mouse no scrollea un popover (el modal bloquea el scroll de afuera).
-const MAX_SUGERENCIAS = 6
+// Tope de sugerencias; la lista scrollea si no entran todas.
+const MAX_SUGERENCIAS = 30
 
-// Lista de sugerencias que flota sobre el modal (portal), anclada al input que envuelve.
+// Busca por palabras sueltas en cualquier orden ("3 personalizado") y ordena primero los
+// nombres que empiezan con lo escrito, después los que lo contienen tal cual, después el resto.
+function buscar<T>(lista: T[], query: string, texto: (x: T) => string, nombre: (x: T) => string): T[] {
+  const q = normalizar(query.trim())
+  if (!q) return []
+  const palabras = q.split(/\s+/)
+  return lista
+    .map((x, orden) => ({ x, orden, t: normalizar(texto(x)), n: normalizar(nombre(x)) }))
+    .filter(({ t }) => palabras.every(p => t.includes(p)))
+    .map(r => ({ ...r, puntaje: r.n.startsWith(q) ? 0 : r.n.includes(q) ? 1 : 2 }))
+    .sort((a, b) => a.puntaje - b.puntaje || a.orden - b.orden)
+    .slice(0, MAX_SUGERENCIAS)
+    .map(r => r.x)
+}
+
+// Si lo escrito es un monto ("54.000", "$54000", "54000"), devuelve el número; si no, null.
+// Un número chico sin "$" ni punto ("3") se toma como texto: puede ser "3 veces x semana".
+function montoBuscado(query: string): number | null {
+  const s = query.trim()
+  if (!/^\$?\s*\d[\d.,]*$/.test(s)) return null
+  const n = Number(s.replace(/[$\s]/g, "").replace(/\./g, "").replace(",", "."))
+  if (!Number.isFinite(n) || n <= 0) return null
+  if (!s.includes("$") && !s.includes(".") && n < 1000) return null
+  return n
+}
+
+// Precios cercanos: hasta ±20% del monto, del más parecido al menos. Si ninguno entra en ese
+// margen, igual muestra los más próximos para no dejar la lista vacía.
+function buscarPorMonto<T>(lista: T[], monto: number, precio: (x: T) => number): T[] {
+  const conDistancia = lista
+    .map((x, orden) => ({ x, orden, d: Math.abs(precio(x) - monto) }))
+    .sort((a, b) => a.d - b.d || a.orden - b.orden)
+  const cerca = conDistancia.filter(r => r.d <= monto * 0.2)
+  return (cerca.length ? cerca : conDistancia.slice(0, 6)).slice(0, MAX_SUGERENCIAS).map(r => r.x)
+}
+
+// Lista de sugerencias que flota sobre el formulario, anclada al input que envuelve.
 // No ocupa lugar en el formulario, así que abrirla o cerrarla no mueve ni agranda nada.
-function Sugerencias({ abierto, onCerrar, lista, children }: {
+// Se monta dentro del modal (`contenedor`) para que la rueda del mouse pueda scrollearla.
+function Sugerencias({ abierto, onCerrar, lista, contenedor, children }: {
   abierto: boolean
   onCerrar: () => void
   lista: React.ReactNode
+  contenedor: HTMLElement | null
   children: React.ReactNode
 }) {
   const anclaRef = useRef<HTMLDivElement>(null)
@@ -75,6 +127,7 @@ function Sugerencias({ abierto, onCerrar, lista, children }: {
         <div ref={anclaRef} className="relative">{children}</div>
       </PopoverAnchor>
       <PopoverContent
+        container={contenedor}
         align="start"
         sideOffset={6}
         // El foco se queda en el input: se sigue escribiendo mientras la lista está abierta.
@@ -83,9 +136,11 @@ function Sugerencias({ abierto, onCerrar, lista, children }: {
         onInteractOutside={(e) => {
           if (anclaRef.current?.contains(e.target as Node)) e.preventDefault()
         }}
-        className="w-[var(--radix-popover-trigger-width)] rounded-xl border-border bg-card p-1 shadow-lg"
+        className="w-[var(--radix-popover-trigger-width)] rounded-xl border-border bg-card p-0 shadow-lg"
       >
-        {lista}
+        <div className="max-h-72 overflow-y-auto overscroll-contain p-1" data-lenis-prevent>
+          {lista}
+        </div>
       </PopoverContent>
     </Popover>
   )
@@ -96,6 +151,7 @@ interface SocioInfo {
   deudas: "cargando" | "ok" | "error"
   debe: number   // el socio le debe al gimnasio
   aFavor: number // el gimnasio le debe al socio
+  pendientes: DeudaPendiente[] // deudas del socio con el gimnasio, sin pagar
 }
 
 const Chip = ({ tono, icono: Icono, children }: {
@@ -116,7 +172,13 @@ const Chip = ({ tono, icono: Icono, children }: {
 )
 
 // Resumen del socio elegido: quién es, cuándo vence y si tiene deudas o saldo a favor.
-function FichaSocio({ nombre, dni, info }: { nombre: string; dni: string; info: SocioInfo }) {
+function FichaSocio({ nombre, dni, info, onCobrar, enPago }: {
+  nombre: string
+  dni: string
+  info: SocioInfo
+  onCobrar: () => void
+  enPago: boolean // todas sus deudas ya están agregadas como ítems
+}) {
   const venc = info.vencimiento ? parse(info.vencimiento, "dd/MM/yyyy", new Date()) : null
   const dias = venc && !isNaN(venc.getTime()) ? differenceInCalendarDays(venc, new Date()) : null
 
@@ -140,7 +202,24 @@ function FichaSocio({ nombre, dni, info }: { nombre: string; dni: string; info: 
         <span className="inline-flex flex-wrap gap-1.5" aria-live="polite">
           {info.deudas === "cargando" && <Chip tono="neutro" icono={Loader2}>Verificando deudas…</Chip>}
           {info.deudas === "error" && <Chip tono="aviso" icono={AlertTriangle}>No se pudieron verificar las deudas</Chip>}
-          {info.deudas === "ok" && info.debe > 0 && <Chip tono="alerta" icono={AlertCircle}>Debe {pesos(info.debe)}</Chip>}
+          {info.deudas === "ok" && info.debe > 0 && (
+            enPago ? (
+              <Chip tono="neutro" icono={Check}>Deuda de {pesos(info.debe)} en este pago</Chip>
+            ) : (
+              <button
+                type="button"
+                onClick={onCobrar}
+                title={info.pendientes.map(d => `${pesos(d.Monto)} · ${d.Motivo}`).join("\n")}
+                className="group inline-flex items-center gap-1 rounded-full bg-rose-100 py-0.5 pl-2 pr-0.5 text-xs font-bold text-rose-800 transition-colors hover:bg-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-rose-950 dark:text-rose-300 dark:hover:bg-rose-900"
+              >
+                <AlertCircle className="h-3 w-3" aria-hidden />
+                Debe {pesos(info.debe)}
+                <span className="ml-0.5 rounded-full bg-rose-700 px-1.5 py-px text-[11px] text-white group-hover:bg-rose-800 dark:bg-rose-500 dark:text-rose-950">
+                  Cobrar
+                </span>
+              </button>
+            )
+          )}
           {info.deudas === "ok" && info.aFavor > 0 && <Chip tono="ok" icono={Wallet}>A favor {pesos(info.aFavor)}</Chip>}
           {info.deudas === "ok" && info.debe === 0 && info.aFavor === 0 && <Chip tono="ok" icono={Check}>Sin deudas</Chip>}
         </span>
@@ -179,25 +258,93 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
   const [socioActivo, setSocioActivo] = useState(0)
   const [socioAbierto, setSocioAbierto] = useState(false)
   const [itemsAbierto, setItemsAbierto] = useState(false)
+  const [dejaDeuda, setDejaDeuda] = useState(false)
+  const [saldo, setSaldo] = useState("")
+  const [motivoSaldo, setMotivoSaldo] = useState("")
+  const [motivoEditado, setMotivoEditado] = useState(false)
   const keySeq = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const [modalEl, setModalEl] = useState<HTMLDivElement | null>(null)
 
   const plan = items.find(i => esPlan(i.tipo))
   const total = items.reduce((acc, i) => acc + subtotal(i), 0)
+
+  // "Queda debiendo": el saldo se descuenta del plan, o si no hay, del ítem más caro.
+  // Las deudas que se están cobrando no pueden dejar saldo.
+  const itemSaldo = plan ?? items
+    .filter(i => !i.deudaId)
+    .reduce<Item | undefined>((max, i) => (!max || Number(i.precio) > Number(max.precio) ? i : max), undefined)
+  const saldoNum = dejaDeuda ? Number(saldo) || 0 : 0
+  const saldoValido = !!itemSaldo && saldoNum > 0 && saldoNum < (Number(itemSaldo.precio) || 0)
+  const saldoAplicado = dejaDeuda && saldoValido ? saldoNum : 0
+  const abona = total - saldoAplicado
+
   const porMetodo = METODOS
-    .map(m => ({ ...m, monto: items.filter(i => i.metodo === m.value).reduce((a, i) => a + subtotal(i), 0) }))
+    .map(m => ({
+      ...m,
+      monto: items.filter(i => i.metodo === m.value).reduce((a, i) => a + subtotal(i), 0)
+        - (itemSaldo?.metodo === m.value ? saldoAplicado : 0),
+    }))
     .filter(m => m.monto > 0)
   const mixto = porMetodo.length > 1
 
-  const resultados = useMemo(() => {
-    const q = normalizar(query.trim())
-    if (!q) return []
-    return planes
-      .filter(p => normalizar(`${p["Plan o Producto"]} ${p.Tipo}`).includes(q))
-      .slice(0, MAX_SUGERENCIAS)
-  }, [query, planes])
+  const motivoPorDefecto = itemSaldo ? `Saldo ${itemSaldo.nombre}` : ""
+  useEffect(() => {
+    if (!motivoEditado) setMotivoSaldo(motivoPorDefecto)
+  }, [motivoPorDefecto, motivoEditado])
+
+  // Deudas del socio que todavía no están en el pago.
+  const deudasSinCobrar = (socioInfo?.pendientes ?? []).filter(d => !items.some(i => i.deudaId === d.ID))
+
+  const cobrarDeudas = () => {
+    if (!deudasSinCobrar.length) return
+    setItems(prev => [
+      ...prev,
+      ...deudasSinCobrar.map(d => {
+        const tipo = tipoDeudaSugerido(d.Motivo)
+        return {
+          key: ++keySeq.current,
+          planId: `deuda-${d.ID}`,
+          nombre: nombreDeuda(tipo),
+          tipo,
+          precio: String(d.Monto),
+          cantidad: 1,
+          metodo: metodoDefecto,
+          numeroClases: 0,
+          deudaId: d.ID,
+          motivo: d.Motivo,
+        }
+      }),
+    ])
+    setItemsError("")
+  }
+
+  // Nombre del ítem de pago de deuda tal como está en el catálogo ("PAGO DE DEUDA GIMNASIO").
+  function nombreDeuda(tipo: TipoDeuda) {
+    return planes.find(p => p.Tipo === tipo)?.["Plan o Producto"] ?? `PAGO DE ${tipo}`
+  }
+
+  const cambiarTipoDeuda = (item: Item) => {
+    const tipo: TipoDeuda = item.tipo === "DEUDA GIMNASIO" ? "DEUDA CLASES" : "DEUDA GIMNASIO"
+    actualizarItem(item.key, { tipo, nombre: nombreDeuda(tipo) })
+  }
+
+  // Al cambiar de socio, las deudas del anterior salen del pago.
+  const quitarDeudasDelPago = () => setItems(prev => prev.filter(i => !i.deudaId))
+
+  const montoQuery = montoBuscado(query)
+  const resultados = useMemo(
+    () => montoQuery !== null
+      ? buscarPorMonto(planes, montoQuery, p => Number(p.Precio) || 0)
+      : buscar(planes, query, p => `${p["Plan o Producto"]} ${p.Tipo}`, p => p["Plan o Producto"]),
+    [query, planes, montoQuery]
+  )
 
   useEffect(() => { setActivo(0) }, [query])
+  // Con las flechas, el resultado marcado queda siempre a la vista dentro de la lista.
+  useEffect(() => {
+    document.getElementById(`resultado-${resultados[activo]?.ID}`)?.scrollIntoView({ block: "nearest" })
+  }, [activo, resultados])
 
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
@@ -267,16 +414,13 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
     if (/^\d+$/.test(q)) {
       return alumnos.filter(a => String(a.DNI ?? "").startsWith(q)).slice(0, MAX_SUGERENCIAS)
     }
-    const palabras = normalizar(q).split(/\s+/)
-    return alumnos
-      .filter(a => {
-        const nombre = normalizar(String(a.Nombre ?? ""))
-        return palabras.every(p => nombre.includes(p))
-      })
-      .slice(0, MAX_SUGERENCIAS)
+    return buscar(alumnos, q, a => String(a.Nombre ?? ""), a => String(a.Nombre ?? ""))
   }, [socioQuery, alumnos, formData.dni])
 
   useEffect(() => { setSocioActivo(0) }, [socioQuery])
+  useEffect(() => {
+    document.getElementById(`socio-${socioResultados[socioActivo]?.DNI}`)?.scrollIntoView({ block: "nearest" })
+  }, [socioActivo, socioResultados])
 
   const elegirSocio = (dni: string) => {
     setSocioQuery(dni)
@@ -309,12 +453,13 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
   const cargarSocio = async (dni: string) => {
     const alumno = alumnos.find(a => a.DNI === dni)
 
+    if (socioPedido.current !== dni) quitarDeudasDelPago()
     socioPedido.current = dni
 
     if (alumno) {
       setFormData(prev => ({ ...prev, dni, name: alumno.Nombre }))
       setDniError("")
-      setSocioInfo({ vencimiento: alumno.Fecha_vencimiento || "", deudas: "cargando", debe: 0, aFavor: 0 })
+      setSocioInfo({ vencimiento: alumno.Fecha_vencimiento || "", deudas: "cargando", debe: 0, aFavor: 0, pendientes: [] })
 
       try {
         const { data } = await axios.get(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/deudas/alumno/${dni}`)
@@ -324,11 +469,16 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
           .filter((d: any) => d.Tipo === tipo && d.Estado === "No pagado")
           .reduce((acc: number, d: any) => acc + Number(d.Monto || 0), 0)
 
+        const pendientes: DeudaPendiente[] = data.detalle
+          .filter((d: any) => d.Tipo === "El alumno le debe al gimnasio" && d.Estado === "No pagado" && Number(d.Monto) > 0)
+          .map((d: any) => ({ ID: String(d.ID), Monto: Number(d.Monto), Motivo: d.Motivo || "", Fecha: d.Fecha || "" }))
+
         setSocioInfo(prev => prev && {
           ...prev,
           deudas: "ok",
           debe: sumar("El alumno le debe al gimnasio"),
           aFavor: sumar("El gimnasio le debe al alumno"),
+          pendientes,
         })
       } catch (error) {
         console.error("Error al consultar deuda del alumno:", error)
@@ -369,6 +519,10 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
     setDniError("")
     setSocioInfo(null)
     socioPedido.current = ""
+    setDejaDeuda(false)
+    setSaldo("")
+    setMotivoSaldo("")
+    setMotivoEditado(false)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -386,6 +540,18 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
     if (items.some(i => !(Number(i.precio) > 0))) {
       setItemsError("Cada ítem necesita un precio mayor a $0.")
       return
+    }
+    // Si quitaron todos los ítems a los que se les puede dejar saldo, "Queda debiendo" no aplica.
+    const conSaldo = dejaDeuda && !!itemSaldo
+    if (conSaldo && itemSaldo) {
+      if (!saldoValido) {
+        setItemsError(`Lo que queda debiendo tiene que ser mayor a $0 y menor a ${pesos(Number(itemSaldo.precio) || 0)} (${itemSaldo.nombre}).`)
+        return
+      }
+      if (!motivoSaldo.trim()) {
+        setItemsError("Escribí el motivo de la deuda.")
+        return
+      }
     }
     if (!formData.paymentDate || !formData.expirationDate || !formData.responsable || !formData.turno) {
       notify.error("Por favor completa todos los campos antes de enviar.");
@@ -416,14 +582,25 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
         "Cantidad": i.cantidad,
         "Clases_pagadas": i.numeroClases,
         ...(esPlan(i.tipo) ? { "Fecha de Vencimiento": formData.expirationDate } : {}),
+        ...(i.deudaId ? { "DeudaID": i.deudaId } : {}),
       })),
+      // Pago parcial: el backend descuenta el saldo de ese ítem y crea la deuda.
+      "Deuda": conSaldo && itemSaldo
+        ? { Monto: saldoNum, Motivo: motivoSaldo.trim(), Item: items.indexOf(itemSaldo) }
+        : null,
     }
+
+    const resumen = [
+      items.length > 1 ? `¡Pago de ${items.length} ítems cargado!` : "¡Pago cargado con éxito!",
+      conSaldo ? `Queda debiendo ${pesos(saldoNum)}.` : "",
+      items.some(i => i.deudaId) ? "Deuda cobrada." : "",
+    ].filter(Boolean).join(" ")
 
     // UI optimista: cerrar y confirmar al instante; el write va en background.
     if (planSnapshot) {
       onMemberUpdated(dni, expirationDateFormatted, planSnapshot.nombre, planSnapshot.numeroClases)
     }
-    notify.success(items.length > 1 ? `¡Pago de ${items.length} ítems cargado!` : "¡Pago cargado con éxito!")
+    notify.success(resumen)
     resetForm()
     onOpenChange(false)
 
@@ -435,7 +612,16 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
         body: JSON.stringify(payload),
       })
 
-      if (!res.ok) throw new Error("Error al registrar el pago")
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        notify.error(body?.message
+          ? `No se registró el pago: ${body.message}`
+          : "¡Error al registrar el pago! No se guardó ningún ítem: revisá e intentá de nuevo.")
+        return
+      }
+
+      // El pago se guardó pero falló algo de las deudas: hay que corregirlo a mano.
+      for (const aviso of body?.avisos ?? []) notify.error(aviso)
 
       onPaymentAdded()
     } catch (error) {
@@ -474,8 +660,11 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
       {/* Alto fijo: lo que se agrega (ítems, avisos, vencimiento) se desplaza adentro y
           las listas de sugerencias flotan encima, así el modal nunca cambia de tamaño. */}
       <DialogContent
+        ref={setModalEl}
         aria-describedby={undefined}
-        className="flex h-[min(780px,90dvh)] w-[95vw] max-w-[560px] flex-col gap-0 overflow-hidden rounded-2xl p-0 md:pb-0"
+        // overflow-visible: las listas de sugerencias se montan acá adentro y pueden asomar
+        // por fuera del borde del modal. El scroll lo hace el cuerpo del formulario.
+        className="flex h-[min(780px,90dvh)] w-[95vw] max-w-[560px] flex-col gap-0 overflow-visible rounded-2xl p-0 md:pb-0"
       >
         <DialogHeader className="px-6 pt-6 pb-2">
           <DialogTitle className="flex items-center font-bold">
@@ -489,6 +678,7 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
             <div className="space-y-2">
               <Label htmlFor="dni">Socio</Label>
               <Sugerencias
+                contenedor={modalEl}
                 abierto={socioAbierto && socioResultados.length > 0}
                 onCerrar={() => setSocioAbierto(false)}
                 lista={
@@ -534,6 +724,7 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                       setDniError("")
                       setSocioInfo(null)
                       socioPedido.current = ""
+                      quitarDeudasDelPago()
                     }
                   }}
                   onKeyDown={handleSocioKeyDown}
@@ -544,7 +735,13 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
               </Sugerencias>
 
               {formData.name && socioInfo && (
-                <FichaSocio nombre={formData.name} dni={formData.dni} info={socioInfo} />
+                <FichaSocio
+                  nombre={formData.name}
+                  dni={formData.dni}
+                  info={socioInfo}
+                  onCobrar={cobrarDeudas}
+                  enPago={socioInfo.pendientes.length > 0 && deudasSinCobrar.length === 0}
+                />
               )}
               {dniError && <p role="alert" className="text-sm font-medium text-rose-600 dark:text-rose-400">{dniError}</p>}
             </div>
@@ -583,9 +780,23 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                         <div className="flex items-start gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold">{item.nombre}</p>
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                              {item.tipo}{esPlan(item.tipo) && item.numeroClases ? ` · ${item.numeroClases} clases` : ""}
-                            </p>
+                            {item.deudaId ? (
+                              <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                                <button
+                                  type="button"
+                                  onClick={() => cambiarTipoDeuda(item)}
+                                  title="Cambiar entre deuda de gimnasio y de clases"
+                                  className="shrink-0 rounded font-bold uppercase tracking-wider underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                >
+                                  {item.tipo}
+                                </button>
+                                {item.motivo && <span className="truncate">· {item.motivo}</span>}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                {item.tipo}{esPlan(item.tipo) && item.numeroClases ? ` · ${item.numeroClases} clases` : ""}
+                              </p>
+                            )}
                           </div>
                           <span className="pt-0.5 text-sm font-bold tabular-nums">{pesos(subtotal(item))}</span>
                           <button
@@ -648,7 +859,10 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                                 aria-label={`Precio de ${item.nombre}${plural ? " por unidad" : ""}`}
                                 value={item.precio}
                                 onChange={(e) => actualizarItem(item.key, { precio: e.target.value })}
-                                className="h-8 pl-6 text-right tabular-nums"
+                                // El monto de una deuda que se cobra es el de la deuda: no se edita.
+                                readOnly={!!item.deudaId}
+                                title={item.deudaId ? "Es el monto de la deuda" : undefined}
+                                className={cn("h-8 pl-6 text-right tabular-nums", item.deudaId && "bg-muted text-muted-foreground")}
                               />
                             </div>
                           </div>
@@ -660,10 +874,16 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
               )}
 
               <Sugerencias
+                contenedor={modalEl}
                 abierto={itemsAbierto && query.trim() !== ""}
                 onCerrar={() => setItemsAbierto(false)}
                 lista={
                   <ul id="resultados-items" role="listbox">
+                    {montoQuery !== null && resultados.length > 0 && (
+                      <li role="presentation" className="px-3 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Precios cercanos a {pesos(montoQuery)}
+                      </li>
+                    )}
                     {resultados.length === 0 && (
                       <li className="px-3 py-2 text-sm text-muted-foreground">Sin resultados para “{query.trim()}”</li>
                     )}
@@ -686,7 +906,20 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                             {p.Tipo}{esPlan(p.Tipo) && p.numero_Clases ? ` · ${p.numero_Clases} clases` : ""}
                           </p>
                         </div>
-                        <span className="text-sm font-semibold tabular-nums">{pesos(Number(p.Precio) || 0)}</span>
+                        <div className="shrink-0 text-right">
+                          <span className="block text-sm font-semibold tabular-nums">{pesos(Number(p.Precio) || 0)}</span>
+                          {montoQuery !== null && (() => {
+                            const dif = (Number(p.Precio) || 0) - montoQuery
+                            return (
+                              <span className={cn(
+                                "block text-[11px] font-semibold tabular-nums",
+                                dif === 0 ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"
+                              )}>
+                                {dif === 0 ? "Exacto" : `${dif > 0 ? "+" : "−"}${pesos(Math.abs(dif))}`}
+                              </span>
+                            )
+                          })()}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -701,7 +934,7 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                   aria-controls="resultados-items"
                   aria-activedescendant={resultados.length ? `resultado-${resultados[activo]?.ID}` : undefined}
                   autoComplete="off"
-                  placeholder={items.length ? "Agregar otro plan o producto…" : "Buscar plan o producto…"}
+                  placeholder={items.length ? "Agregar otro plan, producto o monto…" : "Buscar plan, producto o monto…"}
                   value={query}
                   onFocus={() => setItemsAbierto(true)}
                   onBlur={() => setItemsAbierto(false)}
@@ -713,6 +946,56 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
 
               {itemsError && <p role="alert" className="text-sm font-medium text-rose-600 dark:text-rose-400">{itemsError}</p>}
             </div>
+
+            {itemSaldo && (
+              <div className="space-y-3">
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+                  <Checkbox
+                    checked={dejaDeuda}
+                    onCheckedChange={(v) => { setDejaDeuda(v === true); setItemsError("") }}
+                  />
+                  Queda debiendo
+                </label>
+
+                {dejaDeuda && (
+                  <div className="grid grid-cols-[8.5rem_1fr] gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="saldo" className="text-xs text-muted-foreground">Monto</Label>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+                        <Input
+                          id="saldo"
+                          type="number"
+                          min="0"
+                          inputMode="decimal"
+                          placeholder="0"
+                          value={saldo}
+                          onChange={(e) => { setSaldo(e.target.value); setItemsError("") }}
+                          aria-invalid={saldo !== "" && !saldoValido}
+                          className="pl-6 text-right tabular-nums"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="motivo-saldo" className="text-xs text-muted-foreground">Motivo</Label>
+                      <Input
+                        id="motivo-saldo"
+                        value={motivoSaldo}
+                        onChange={(e) => { setMotivoSaldo(e.target.value); setMotivoEditado(true) }}
+                      />
+                    </div>
+                    <p className={cn(
+                      "col-span-2 -mt-1 text-xs",
+                      saldo !== "" && !saldoValido ? "font-medium text-rose-600 dark:text-rose-400" : "text-muted-foreground"
+                    )}>
+                      {saldo !== "" && !saldoValido
+                        ? `Tiene que ser menor a ${pesos(Number(itemSaldo.precio) || 0)}, el precio de ${itemSaldo.nombre}.`
+                        : `Se descuenta de ${itemSaldo.nombre} y se crea la deuda en Deudas.`}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {plan && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -767,9 +1050,16 @@ export function AddPaymentDialog({ open, onOpenChange, onPaymentAdded, onMemberU
                 {porMetodo.map(m => `${m.corto} ${pesos(m.monto)}`).join(" · ")}
               </p>
             )}
+            {saldoAplicado > 0 && (
+              <p className="mb-1 text-right text-sm text-muted-foreground tabular-nums">
+                Total {pesos(total)} · <span className="font-semibold text-rose-700 dark:text-rose-400">Queda debiendo {pesos(saldoAplicado)}</span>
+              </p>
+            )}
             <div className="flex items-baseline justify-between">
-              <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Total</span>
-              <span className="text-2xl font-bold tabular-nums">{pesos(total)}</span>
+              <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
+                {saldoAplicado > 0 ? "Abona" : "Total"}
+              </span>
+              <span className="text-2xl font-bold tabular-nums">{pesos(abona)}</span>
             </div>
           </div>
 
