@@ -143,7 +143,7 @@ export default function WhatsappBroadcast() {
                                         </p>
                                         <p className="font-semibold pt-1">Además, no se les envía si:</p>
                                         <ul className="text-muted-foreground text-xs list-disc pl-4 space-y-1">
-                                            <li>El teléfono no tiene 10 dígitos (código de área + número).</li>
+                                            <li>El teléfono no tiene el formato normal de un celular (ej: 351 1234567).</li>
                                             <li>El número está en la lista de excluidos.</li>
                                             <li>El teléfono ya lo tiene otro alumno: se envía una sola vez por número.</li>
                                         </ul>

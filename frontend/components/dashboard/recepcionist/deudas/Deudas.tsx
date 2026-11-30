@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ElementType } from "react"
 import { TabsContent } from "@/components/ui/tabs"
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { PlusCircle, Edit, Trash } from "lucide-react"
+import { PlusCircle, Edit, Trash, MoreHorizontal, ArrowDownLeft, ArrowUpRight, CheckCircle2, Loader2 } from "lucide-react"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { FormEnterToTab } from "@/components/FormEnterToTab"
 import { useAppData } from "@/context/AppDataContext"
@@ -28,6 +29,53 @@ interface DeudaForm {
     Motivo: string
     Estado: string
     Responsable: string
+}
+
+type EstadoFiltro = "todas" | "pendientes" | "pagadas"
+
+const esDeudaDelAlumno = (d: any) => d.Tipo === "El alumno le debe al gimnasio"
+const sumarMontos = (arr: any[]) => arr.reduce((acc, d) => acc + Number(d.Monto || 0), 0)
+const formatMonto = (n: number | string) => `$${Number(n || 0).toLocaleString("es-AR")}`
+
+const TONOS = {
+    rose: "bg-rose-50 border-rose-100 text-rose-700 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-400",
+    sky: "bg-sky-50 border-sky-100 text-sky-700 dark:bg-sky-950/40 dark:border-sky-900 dark:text-sky-400",
+    emerald: "bg-emerald-50 border-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-900 dark:text-emerald-400",
+}
+
+function ResumenTile({ label, value, detail, tone, icon: Icon }: {
+    label: string
+    value: string
+    detail: string
+    tone: keyof typeof TONOS
+    icon: ElementType
+}) {
+    return (
+        <div className="rounded-2xl border border-border/60 bg-card p-4">
+            <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
+                <span className={`flex h-7 w-7 items-center justify-center rounded-full border ${TONOS[tone]}`}>
+                    <Icon className="h-4 w-4" />
+                </span>
+            </div>
+            <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>
+            <p className="text-xs font-medium text-muted-foreground">{detail}</p>
+        </div>
+    )
+}
+
+function DireccionMonto({ deuda }: { deuda: any }) {
+    const delAlumno = esDeudaDelAlumno(deuda)
+    const Icon = delAlumno ? ArrowDownLeft : ArrowUpRight
+    return (
+        <span
+            className="inline-flex items-center gap-1.5 font-bold tabular-nums"
+            title={delAlumno ? "El alumno le debe al gimnasio" : "El gimnasio le debe al alumno"}
+        >
+            <Icon className={`h-4 w-4 ${delAlumno ? "text-rose-500" : "text-sky-500"}`} />
+            {formatMonto(deuda.Monto)}
+        </span>
+    )
 }
 
 export default function DebtsSection() {
@@ -53,19 +101,72 @@ export default function DebtsSection() {
     const [filteredDeudas, setFilteredDeudas] = useState<any[]>([])
     const [searchTerm, setSearchTerm] = useState("")
 
+    const [estadoFiltro, setEstadoFiltro] = useState<EstadoFiltro>("todas")
+    const [payingId, setPayingId] = useState<string | null>(null)
+
     const dataFiltrada = searchTerm ? filteredDeudas : deudas;
 
-    const totalMes = deudas
-        .filter(d => d.Estado === "No pagado")
-        .reduce((acc, d) => acc + Number(d.Monto || 0), 0)
+    // Resumen del mes: separa lo que le deben al gimnasio de lo que el gimnasio debe
+    const pendientes = deudas.filter(d => d.Estado !== "Pagado")
+    const nosDeben = pendientes.filter(esDeudaDelAlumno)
+    const debemos = pendientes.filter(d => !esDeudaDelAlumno(d))
+    const saldadas = deudas.length - pendientes.length
+
+    const visibles = dataFiltrada.filter(d =>
+        estadoFiltro === "todas" ? true
+            : estadoFiltro === "pagadas" ? d.Estado === "Pagado"
+                : d.Estado !== "Pagado"
+    )
 
     const [currentPage, setCurrentPage] = useState(1)
     const itemsPerPage = 10
+    const totalPages = Math.max(1, Math.ceil(visibles.length / itemsPerPage))
 
-    const paginatedDeudas = dataFiltrada.slice(
-        (currentPage - 1) * itemsPerPage,
-        currentPage * itemsPerPage
+    // Si la página actual quedó vacía (p. ej. al cobrar la última pendiente), mostrar la última válida
+    const page = Math.min(currentPage, totalPages)
+
+    const paginatedDeudas = visibles.slice(
+        (page - 1) * itemsPerPage,
+        page * itemsPerPage
     );
+
+    const openEdit = (deuda: any) => {
+        setEditingDeuda(deuda)
+        setEditForm({
+            DNI: deuda.DNI,
+            Nombre: deuda.Nombre,
+            Tipo: deuda.Tipo,
+            Monto: deuda.Monto,
+            Motivo: deuda.Motivo,
+            Estado: deuda.Estado,
+            Responsable: deuda.Responsable,
+        })
+        setShowEditDialog(true)
+    }
+
+    const openDelete = (deuda: any) => {
+        setSelectedDeuda(deuda)
+        setShowDeleteDialog(true)
+    }
+
+    const handleMarcarPagado = async (deuda: any) => {
+        setPayingId(deuda.ID)
+        try {
+            await axios.put(
+                `${process.env.NEXT_PUBLIC_BACKEND_URL}/api/deudas/${deuda.ID}`,
+                { Estado: "Pagado" }
+            )
+            const marcar = (prev: any[]) =>
+                prev.map((d) => (d.ID === deuda.ID ? { ...d, Estado: "Pagado" } : d))
+            setDeudas(marcar)
+            setFilteredDeudas(marcar)
+            notify.success(`Deuda de ${deuda.Nombre} marcada como pagada`)
+        } catch {
+            notify.error("Error al marcar la deuda como pagada")
+        } finally {
+            setPayingId(null)
+        }
+    }
 
     const fetchDeudas = async () => {
         try {
@@ -148,6 +249,7 @@ export default function DebtsSection() {
                 `${process.env.NEXT_PUBLIC_BACKEND_URL}/api/deudas/${selectedDeuda.ID}`
             )
             setDeudas((prev) => prev.filter((d) => d.ID !== selectedDeuda.ID))
+            setFilteredDeudas((prev) => prev.filter((d) => d.ID !== selectedDeuda.ID))
             setShowDeleteDialog(false)
             setSelectedDeuda(null)
             notify.info("Deuda eliminada")
@@ -181,6 +283,71 @@ export default function DebtsSection() {
         setCurrentPage(1)
         fetchDeudas()
     }, [selectedDate])
+
+    const filtros: { value: EstadoFiltro; label: string }[] = [
+        { value: "todas", label: "Todas" },
+        { value: "pendientes", label: "Pendientes" },
+        { value: "pagadas", label: "Pagadas" },
+    ]
+
+    const renderEstado = (deuda: any) =>
+        deuda.Estado === "Pagado" ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Pagado
+            </span>
+        ) : (
+            <Button
+                size="sm"
+                variant="outline"
+                disabled={payingId === deuda.ID}
+                onClick={() => handleMarcarPagado(deuda)}
+                className="h-8 rounded-xl border-brand-200 font-bold text-brand-700 hover:bg-brand-50 hover:text-brand-800 dark:border-brand-900 dark:text-brand-300 dark:hover:bg-brand-900/20"
+            >
+                {payingId === deuda.ID
+                    ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    : esDeudaDelAlumno(deuda) ? "Cobrar" : "Pagar"}
+            </Button>
+        )
+
+    const renderAcciones = (deuda: any) => (
+        <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Acciones para ${deuda.Nombre}`}>
+                    <MoreHorizontal className="h-4 w-4" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => openEdit(deuda)}>
+                    <Edit className="mr-2 h-4 w-4" /> Editar
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => openDelete(deuda)} className="text-destructive focus:text-destructive">
+                    <Trash className="mr-2 h-4 w-4" /> Eliminar
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    )
+
+    const paginacion = visibles.length > itemsPerPage && (
+        <div className="flex items-center justify-center gap-2 py-4">
+            <Button variant="outline" size="sm" onClick={() => setCurrentPage(Math.max(page - 1, 1))} disabled={page === 1}>
+                Anterior
+            </Button>
+            <span className="px-2 text-sm tabular-nums text-muted-foreground">
+                {page} / {totalPages}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => setCurrentPage(Math.min(page + 1, totalPages))} disabled={page >= totalPages}>
+                Siguiente
+            </Button>
+        </div>
+    )
+
+    const vacio = (
+        <p className="py-10 text-center text-sm text-muted-foreground">
+            {deudas.length ? "No hay deudas que coincidan con el filtro" : "No hay deudas registradas en este mes"}
+        </p>
+    )
+
     return (
         <>
             <Card className="bg-card rounded-2xl border border-border/60 shadow-soft">
@@ -196,235 +363,127 @@ export default function DebtsSection() {
                     </div>
                 </CardHeader>
                 <CardContent>
+                    <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <ResumenTile
+                            label="Nos deben"
+                            value={formatMonto(sumarMontos(nosDeben))}
+                            detail={`${nosDeben.length} pendiente${nosDeben.length === 1 ? "" : "s"}`}
+                            tone="rose"
+                            icon={ArrowDownLeft}
+                        />
+                        <ResumenTile
+                            label="Debemos"
+                            value={formatMonto(sumarMontos(debemos))}
+                            detail={`${debemos.length} pendiente${debemos.length === 1 ? "" : "s"}`}
+                            tone="sky"
+                            icon={ArrowUpRight}
+                        />
+                        <ResumenTile
+                            label="Saldadas"
+                            value={String(saldadas)}
+                            detail="en el mes"
+                            tone="emerald"
+                            icon={CheckCircle2}
+                        />
+                    </div>
+
                     <FilterBar>
                         <FilterSearch value={searchTerm} onChange={handleSearch} placeholder="Nombre o DNI..." />
                         <FilterDate>
                             <DatePicker date={selectedDate ?? undefined} setDate={setSelectedDate} />
                         </FilterDate>
-                        <p className={`${totalMes === 0 ? 'bg-emerald-50 border border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-900' : 'bg-rose-50 border border-rose-100 dark:bg-rose-950/40 dark:border-rose-900'} ml-auto flex h-10 items-center rounded-xl px-3 text-sm font-medium`}>
-                            Total adeudado del mes:{' '}
-                            <span className={`ml-1.5 font-bold tabular-nums ${totalMes === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-                                ${totalMes}
-                            </span>
-                        </p>
+                        <div role="group" aria-label="Filtrar por estado" className="flex h-10 items-center rounded-xl border border-border/60 bg-card p-1">
+                            {filtros.map((f) => (
+                                <button
+                                    key={f.value}
+                                    type="button"
+                                    aria-pressed={estadoFiltro === f.value}
+                                    onClick={() => { setEstadoFiltro(f.value); setCurrentPage(1) }}
+                                    className={`h-full rounded-lg px-3 text-sm font-medium transition-colors ${estadoFiltro === f.value
+                                        ? "bg-brand-500 text-white"
+                                        : "text-muted-foreground hover:text-foreground"}`}
+                                >
+                                    {f.label}
+                                </button>
+                            ))}
+                        </div>
                     </FilterBar>
 
+                    {/* Escritorio */}
                     <div className="hidden md:block overflow-auto border border-border/60 rounded-xl">
                         <Table className="w-full">
                             <TableHeader className="bg-muted/50">
-                                <TableRow className="grid grid-cols-9 text-[11px] uppercase tracking-wider font-bold text-muted-foreground border-b pt-3">
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">DNI</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Nombre</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Tipo</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Monto</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Motivo</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Fecha</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Responsable</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Pago</TableHead>
-                                    <TableHead className="py-2 text-center font-bold text-[11px] uppercase tracking-wider text-muted-foreground">Acciones</TableHead>
+                                <TableRow>
+                                    <TableHead className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Alumno</TableHead>
+                                    <TableHead className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Motivo</TableHead>
+                                    <TableHead className="text-right text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Monto</TableHead>
+                                    <TableHead className="text-center text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Estado</TableHead>
+                                    <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
                                 </TableRow>
                             </TableHeader>
-                            <TableBody className="divide-y divide-border/60">
+                            <TableBody>
                                 {paginatedDeudas.length ? (
                                     paginatedDeudas.map((deuda, i) => (
                                         <motion.tr
-                                            key={i}
+                                            key={deuda.ID ?? i}
                                             initial={{ opacity: 0, y: 10 }}
                                             animate={{ opacity: 1, y: 0 }}
-                                            transition={{ delay: i * 0.05 }}
-                                            className="grid grid-cols-9 items-center border-b border-border/60 py-2 text-center hover:bg-muted/40 transition-colors"
+                                            transition={{ delay: i * 0.03 }}
+                                            className="border-b border-border/60 hover:bg-muted/40 transition-colors"
                                         >
-                                            <TableCell>{deuda.DNI}</TableCell>
-                                            <TableCell className="font-medium">{deuda.Nombre}</TableCell>
-                                            <TableCell><span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[13px] font-bold border ${deuda.Tipo === "El alumno le debe al gimnasio" ? "bg-rose-50 text-rose-700 border-rose-100 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900" : "bg-brand-50 text-brand-700 border-brand-100 dark:bg-brand-900/20 dark:text-brand-300 dark:border-brand-900"}`}>
-                                                {deuda.Tipo}
-                                            </span></TableCell>
-                                            <TableCell className="font-medium">${deuda.Monto}</TableCell>
-                                            <TableCell>{deuda.Motivo}</TableCell>
-                                            <TableCell>{deuda.Fecha}</TableCell>
-                                            <TableCell>{deuda.Responsable}</TableCell>
                                             <TableCell>
-                                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[13px] font-bold border ${deuda.Estado === "Pagado" ? "bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900" : "bg-rose-50 text-rose-700 border-rose-100 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900"}`}>
-                                                    <span className={`w-1.5 h-1.5 rounded-full ${deuda.Estado === "Pagado" ? "bg-emerald-500" : "bg-rose-500"}`} />
-                                                    {deuda.Estado}
-                                                </span>
+                                                <p className="font-semibold">{deuda.Nombre}</p>
+                                                <p className="text-xs text-muted-foreground tabular-nums">
+                                                    {deuda.DNI} · {deuda.Fecha}{deuda.Responsable ? ` · por ${deuda.Responsable}` : ""}
+                                                </p>
                                             </TableCell>
-                                            <TableCell>
-                                                <div className="flex justify-center gap-2">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={() => {
-                                                            setEditingDeuda(deuda)
-                                                            setEditForm({
-                                                                DNI: deuda.DNI,
-                                                                Nombre: deuda.Nombre,
-                                                                Tipo: deuda.Tipo,
-                                                                Monto: deuda.Monto,
-                                                                Motivo: deuda.Motivo,
-                                                                Estado: deuda.Estado,
-                                                                Responsable: deuda.Responsable,
-                                                            })
-                                                            setShowEditDialog(true)
-                                                        }}
-                                                    >
-                                                        <Edit className="h-4 w-4 text-primary" />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={() => {
-                                                            setSelectedDeuda(deuda)
-                                                            setShowDeleteDialog(true)
-                                                        }}
-                                                    >
-                                                        <Trash className="h-4 w-4 text-destructive" />
-                                                    </Button>
-                                                </div>
+                                            <TableCell className="max-w-[280px] truncate text-muted-foreground" title={deuda.Motivo}>
+                                                {deuda.Motivo}
                                             </TableCell>
+                                            <TableCell className="text-right">
+                                                <DireccionMonto deuda={deuda} />
+                                            </TableCell>
+                                            <TableCell className="text-center">{renderEstado(deuda)}</TableCell>
+                                            <TableCell className="text-right">{renderAcciones(deuda)}</TableCell>
                                         </motion.tr>
                                     ))
                                 ) : (
                                     <TableRow>
-                                        <TableCell colSpan={9} className="text-center py-4">
-                                            No hay deudas registradas en este mes
-                                        </TableCell>
+                                        <TableCell colSpan={5}>{vacio}</TableCell>
                                     </TableRow>
                                 )}
                             </TableBody>
                         </Table>
-                        {deudas.length > itemsPerPage && (
-                            <div className="flex justify-center gap-2 my-4">
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                                    disabled={currentPage === 1}
-                                >
-                                    Anterior
-                                </Button>
-                                <span className="flex items-center px-2 text-sm">
-                                    Página {currentPage} de {Math.ceil(deudas.length / itemsPerPage)}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                        setCurrentPage((prev) =>
-                                            prev < Math.ceil(deudas.length / itemsPerPage) ? prev + 1 : prev
-                                        )
-                                    }
-                                    disabled={currentPage >= Math.ceil(deudas.length / itemsPerPage)}
-                                >
-                                    Siguiente
-                                </Button>
-                            </div>
-                        )}
+                        {paginacion}
                     </div>
 
-                    <div className="block md:hidden space-y-4">
-                        {paginatedDeudas.map((deuda, idx) => (
-                            <Card key={idx} className="bg-card shadow-soft rounded-2xl border border-border/60 overflow-hidden">
-                                {/* Header: Nombre y Estado */}
-                                <div className="bg-card px-4 py-3 flex justify-between items-center border-b border-border/60">
-                                    <h3 className="font-bold text-base">{deuda.Nombre}</h3>
-                                    <span
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${deuda.Estado === "Pagado"
-                                            ? "bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900"
-                                            : "bg-rose-50 text-rose-700 border-rose-100 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900"
-                                            }`}
-                                    >
-                                        <span className={`w-1.5 h-1.5 rounded-full ${deuda.Estado === "Pagado" ? "bg-emerald-500" : "bg-rose-500"}`} />
-                                        {deuda.Estado}
-                                    </span>
-                                </div>
-
-                                <CardContent className="bg-muted/40 px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                                    <div>
-                                        <p className="font-medium text-foreground">DNI</p>
-                                        <p className="text-muted-foreground">{deuda.DNI}</p>
+                    {/* Celular */}
+                    <div className="block md:hidden">
+                        {paginatedDeudas.length ? (
+                            <div className="divide-y divide-border/60 rounded-xl border border-border/60">
+                                {paginatedDeudas.map((deuda, idx) => (
+                                    <div key={deuda.ID ?? idx} className="space-y-2 p-3">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="truncate font-semibold">{deuda.Nombre}</p>
+                                                <p className="truncate text-xs text-muted-foreground">{deuda.Motivo}</p>
+                                            </div>
+                                            <DireccionMonto deuda={deuda} />
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="truncate text-xs text-muted-foreground tabular-nums">
+                                                {deuda.DNI} · {deuda.Fecha}{deuda.Responsable ? ` · ${deuda.Responsable}` : ""}
+                                            </p>
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                {renderEstado(deuda)}
+                                                {renderAcciones(deuda)}
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <p className="font-medium text-foreground">Tipo</p>
-                                        <p className="text-muted-foreground">{deuda.Tipo}</p>
-                                    </div>
-                                    <div>
-                                        <p className="font-medium text-foreground">Monto</p>
-                                        <p className="text-muted-foreground">${deuda.Monto}</p>
-                                    </div>
-                                    <div>
-                                        <p className="font-medium text-foreground">Fecha</p>
-                                        <p className="text-muted-foreground">{deuda.Fecha}</p>
-                                    </div>
-                                    <div className="col-span-2">
-                                        <p className="font-medium text-foreground">Motivo</p>
-                                        <p className="text-muted-foreground">{deuda.Motivo}</p>
-                                    </div>
-                                    <div className="col-span-2">
-                                        <p className="font-medium text-foreground">Responsable</p>
-                                        <p className="text-muted-foreground">{deuda.Responsable}</p>
-                                    </div>
-                                </CardContent>
-
-                                <CardFooter className="bg-card flex items-end gap-2 px-4 py-3 space-y-2">
-                                    <Button
-                                        size="sm"
-                                        variant="orange"
-                                        className="w-full bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl"
-                                        onClick={() => {
-                                            setEditingDeuda(deuda)
-                                            setEditForm({
-                                                DNI: deuda.DNI,
-                                                Nombre: deuda.Nombre,
-                                                Tipo: deuda.Tipo,
-                                                Monto: deuda.Monto,
-                                                Motivo: deuda.Motivo,
-                                                Estado: deuda.Estado,
-                                                Responsable: deuda.Responsable,
-                                            })
-                                            setShowEditDialog(true)
-                                        }}
-                                    >
-                                        Editar
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="destructive"
-                                        className="w-full"
-                                        onClick={() => {
-                                            setSelectedDeuda(deuda)
-                                            setShowDeleteDialog(true)
-                                        }}
-                                    >
-                                        Eliminar
-                                    </Button>
-                                </CardFooter>
-                            </Card>
-                        ))}
-
-                        {deudas.length > itemsPerPage && (
-                            <div className="flex justify-center gap-2 my-2">
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                                    disabled={currentPage === 1}
-                                >
-                                    Anterior
-                                </Button>
-                                <span className="flex items-center px-2 text-sm">
-                                    {currentPage} / {Math.ceil(deudas.length / itemsPerPage)}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                        setCurrentPage((p) =>
-                                            p < Math.ceil(deudas.length / itemsPerPage) ? p + 1 : p
-                                        )
-                                    }
-                                    disabled={currentPage >= Math.ceil(deudas.length / itemsPerPage)}
-                                >
-                                    Siguiente
-                                </Button>
+                                ))}
                             </div>
-                        )}
+                        ) : vacio}
+                        {paginacion}
                     </div>
                 </CardContent>
             </Card>
