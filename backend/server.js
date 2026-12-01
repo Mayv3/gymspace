@@ -19,6 +19,7 @@ import egresosRoutes from './routes/egresos.routes.js';
 import deudaRoutes from "./routes/deudas.routes.js"
 import puntosRoutes from "./routes/puntos.routes.js";
 import { emailsRouter } from './routes/emails.routes.js'
+import rewindRoutes from './routes/rewind.routes.js';
 
 import { getAlumnosFromSheet } from './services/googleSheets.js';
 import { enviarRankingEmail, enviarRecordatoriosPorLotes } from './services/recordatorioEmail.js';
@@ -76,6 +77,7 @@ app.use('/api/egresos', egresosRoutes);
 app.use('/api/deudas', deudaRoutes)
 app.use("/api/puntos", puntosRoutes);
 app.use('/api/emails', emailsRouter)
+app.use('/api/rewind', rewindRoutes);
 
 app.get('/ping', (req, res) => res.sendStatus(200));
 
