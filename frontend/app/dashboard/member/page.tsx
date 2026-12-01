@@ -13,35 +13,22 @@ import isSameOrBefore from "dayjs/plugin/isSameOrBefore"
 import {
   CircularProgress,
   Box,
-  Card as MuiCard,
-  CardContent as MuiCardContent,
   Typography,
-  LinearProgress,
   Chip,
   Paper,
-  Table as MuiTable,
-  TableBody as MuiTableBody,
-  TableCell as MuiTableCell,
-  TableHead as MuiTableHead,
-  TableRow as MuiTableRow,
-  Avatar,
-  Divider,
   Modal,
   Fade,
 } from '@mui/material'
 import { createTheme, ThemeProvider } from '@mui/material/styles'
 import {
-  EmojiEvents,
   CalendarMonth,
-  FitnessCenter,
-  AttachMoney,
-  Close,
   CheckCircle as MuiCheckCircle,
   Cancel,
-  Toll,
-  TrendingUp as MuiTrendingUp,
 } from '@mui/icons-material'
 
+import { Trophy, CalendarDays, Dumbbell, Coins, Receipt, ChevronDown, ChevronRight, Loader2 } from "lucide-react"
+import { Placa, Chip as ChipTV, Barra, Cifra, FC, NARANJA, ROJO, EASE, TV } from "@/components/dashboard/member/transmision"
+import { primerNombre } from "@/lib/rewind"
 import { TopAlumnosCoins } from "@/models/Rankings"
 import { Member, Clase, Pago } from "@/models/Members"
 import utc from "dayjs/plugin/utc"
@@ -506,898 +493,290 @@ export default function MemberDashboard() {
         <DashboardHeader role="Miembro" />
 
         <Box sx={{ flex: 1, p: { xs: 2, md: 4 } }}>
-          {/* Header de bienvenida */}
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-            <Paper
-              elevation={0}
-              sx={{
-                background: 'linear-gradient(135deg, #ff6a00 0%, #ff7033 50%, #f04b00 100%)',
-                borderRadius: 4,
-                p: 3,
-                mb: 3,
-                position: 'relative',
-                overflow: 'hidden',
-              }}
+          {/* Bienvenida */}
+          <motion.header
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: EASE }}
+            className="mb-6 flex items-center gap-4"
+          >
+            <span
+              className={`${FC} flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-3xl font-extrabold text-black sm:h-16 sm:w-16 sm:text-4xl`}
+              style={{ background: NARANJA }}
+              aria-hidden
             >
-              <Box
-                sx={{
-                  position: 'absolute',
-                  top: -50,
-                  right: -50,
-                  width: 150,
-                  height: 150,
-                  borderRadius: '50%',
-                  background: 'rgba(255,255,255,0.1)',
-                }}
-              />
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                <Avatar
-                  sx={{
-                    width: 60,
-                    height: 60,
-                    bgcolor: 'white',
-                    color: 'primary.main',
-                    fontWeight: 700,
-                    fontSize: '1.5rem',
-                  }}
-                >
-                  {user.Nombre?.charAt(0).toUpperCase()}
-                </Avatar>
-                <Box>
-                  <Typography variant="h5" sx={{ color: 'white', fontWeight: 700 }}>
-                    ¡Bienvenido, {user.Nombre}!
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
-                    Tu panel de control GYMSPACE
-                  </Typography>
-                </Box>
-              </Box>
-            </Paper>
-          </motion.div>
+              {user.Nombre?.trim().charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <h1 className={`${FC} truncate text-[clamp(2rem,8vw,3rem)] font-extrabold uppercase leading-[0.95]`} style={{ color: TV.tinta }}>
+                Hola, {primerNombre(user.Nombre ?? "")}
+              </h1>
+              <p className="mt-1 truncate text-[15px] font-semibold" style={{ color: TV.tenue }}>
+                {user.Plan} · {planInhabilitado ? "plan vencido" : `vence en ${daysLeft} ${daysLeft === 1 ? "día" : "días"}`}
+              </p>
+            </div>
+            <p className={`${FC} hidden shrink-0 text-right text-xl font-bold uppercase leading-tight sm:block`} style={{ color: TV.tenue }}>
+              {new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })}
+            </p>
+          </motion.header>
 
-          {/* Grid de tarjetas de estadísticas */}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' }, gap: 3, mb: 3 }}>
-            {/* Plan Actual */}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.1 }}>
-              <MuiCard
-                elevation={4}
-                sx={{
-                  height: '100%',
-                  background: isDarkMode
-                    ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)'
-                    : 'linear-gradient(135deg, #fff 0%, #fff4ed 100%)',
-                  border: '1px solid rgba(255, 106, 0, 0.2)',
-                  '&:hover': { transform: 'translateY(-4px)', transition: 'transform 0.3s ease' },
-                }}
-              >
-                <MuiCardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                    <Typography variant="h6" fontWeight={900} color="text.secondary">
-                      Plan Actual
-                    </Typography>
-                    <Box
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 2,
-                        bgcolor: 'rgba(255, 106, 0, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <EmojiEvents sx={{ color: 'primary.main' }} />
-                    </Box>
-                  </Box>
-                  <Typography variant="h5" fontWeight={700} color="primary.main" mb={1}>
-                    {user.Plan}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0 }}>
-                    <AttachMoney sx={{ color: 'success.main', fontSize: 20 }} />
-                    <Typography variant="body1" color="text.secondary">
-                      ${user.Precio}
-                    </Typography>
-                  </Box>
-                </MuiCardContent>
-              </MuiCard>
-            </motion.div>
+          {/* Estadísticas */}
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Placa titulo="Plan actual" icono={Trophy} delay={0.05}>
+              <Cifra className="break-words">{user.Plan}</Cifra>
+              <p className="mt-3 text-sm font-semibold text-[color:var(--tv-tenue)]">
+                Valor <span className={`${FC} ml-1 text-2xl font-bold text-[color:var(--tv-tinta)]`}>${Number(user.Precio || 0).toLocaleString("es-AR")}</span>
+              </p>
+            </Placa>
 
-            {/* Estado de Membresía */}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.2 }}>
-              <MuiCard
-                elevation={4}
-                sx={{
-                  height: '100%',
-                  background: planInhabilitado
-                    ? isDarkMode ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)' : 'linear-gradient(135deg, #fff 0%, #fef2f2 100%)'
-                    : isDarkMode ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)' : 'linear-gradient(135deg, #fff 0%, #f0fdf4 100%)',
-                  border: `1px solid ${planInhabilitado ? 'rgba(220, 38, 38, 0.2)' : 'rgba(22, 163, 74, 0.2)'}`,
-                  '&:hover': { transform: 'translateY(-4px)', transition: 'transform 0.3s ease' },
-                }}
-              >
-                <MuiCardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                    <Typography variant="h6" fontWeight={900} color="text.secondary">
-                      Estado de Membresía
-                    </Typography>
-                    <Box
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 2,
-                        bgcolor: planInhabilitado ? 'rgba(220, 38, 38, 0.1)' : 'rgba(22, 163, 74, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <CalendarMonth sx={{ color: planInhabilitado ? 'error.main' : 'success.main' }} />
-                    </Box>
-                  </Box>
-                  <Typography variant="h5" fontWeight={700} color={planInhabilitado ? 'error.main' : 'success.main'} mb={1}>
-                    {planInhabilitado ? "Inhabilitado" : `${daysLeft} días`}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-                    <Typography variant="caption" color="text.secondary">
-                      Vence: {user.Fecha_vencimiento}
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={vencido ? "VENCIDO" : planInhabilitado ? "INHABILITADO" : "ACTIVO"}
-                      color={planInhabilitado ? "error" : "success"}
-                      sx={{ fontSize: '0.65rem' }}
-                    />
-                  </Box>
-                  <LinearProgress
-                    variant="determinate"
-                    value={progressPercentage}
-                    sx={{
-                      height: 6,
-                      borderRadius: 3,
-                      bgcolor: 'rgba(0,0,0,0.1)',
-                      '& .MuiLinearProgress-bar': {
-                        bgcolor: planInhabilitado ? 'error.main' : 'success.main',
-                        borderRadius: 3,
-                      },
-                    }}
-                  />
-                </MuiCardContent>
-              </MuiCard>
-            </motion.div>
+            <Placa
+              titulo="Estado de membresía"
+              icono={CalendarDays}
+              tono={planInhabilitado ? "alerta" : "naranja"}
+              extra={<ChipTV tono={planInhabilitado ? "alerta" : "normal"}>{vencido ? "Vencido" : planInhabilitado ? "Inhabilitado" : "Activo"}</ChipTV>}
+              delay={0.1}
+            >
+              <Cifra color={planInhabilitado ? ROJO : TV.tinta}>{planInhabilitado ? "Inhabilitado" : `${daysLeft} ${daysLeft === 1 ? "día" : "días"}`}</Cifra>
+              <p className="mb-3 mt-2 text-sm font-semibold text-[color:var(--tv-tenue)]">Vence el {user.Fecha_vencimiento}</p>
+              <Barra valor={progressPercentage} color={planInhabilitado ? ROJO : NARANJA} />
+            </Placa>
 
-            {/* Clases Restantes */}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.3 }}>
-              <MuiCard
-                elevation={4}
-                sx={{
-                  height: '100%',
-                  background: agotado
-                    ? isDarkMode ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)' : 'linear-gradient(135deg, #fff 0%, #fef2f2 100%)'
-                    : isDarkMode ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)' : 'linear-gradient(135deg, #fff 0%, #eff6ff 100%)',
-                  border: `1px solid ${agotado ? 'rgba(220, 38, 38, 0.2)' : 'rgba(59, 130, 246, 0.2)'}`,
-                  '&:hover': { transform: 'translateY(-4px)', transition: 'transform 0.3s ease' },
-                }}
-              >
-                <MuiCardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                    <Typography variant="h6" fontWeight={900} color="text.secondary">
-                      Clases Restantes
-                    </Typography>
-                    <Box
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 2,
-                        bgcolor: agotado ? 'rgba(220, 38, 38, 0.1)' : 'rgba(59, 130, 246, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <FitnessCenter sx={{ color: agotado ? 'error.main' : '#3b82f6' }} />
-                    </Box>
-                  </Box>
-                  <Typography variant="h5" fontWeight={700} color={agotado ? 'error.main' : '#3b82f6'} mb={1}>
-                    {planInhabilitado ? "Sin acceso" : user.Clases_restantes}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                    <Typography variant="caption" color="text.secondary">
-                      De {user.Clases_pagadas} clases/mes
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={agotado ? "AGOTADO" : planInhabilitado ? "INHABILITADO" : "DISPONIBLE"}
-                      color={agotado || planInhabilitado ? "error" : "primary"}
-                      sx={{ fontSize: '0.65rem' }}
-                    />
-                  </Box>
-                  <LinearProgress
-                    variant="determinate"
-                    value={user.Clases_pagadas > 0 ? (user.Clases_restantes / user.Clases_pagadas) * 100 : 0}
-                    sx={{
-                      height: 6,
-                      borderRadius: 3,
-                      bgcolor: 'rgba(0,0,0,0.1)',
-                      '& .MuiLinearProgress-bar': {
-                        bgcolor: agotado ? 'error.main' : '#3b82f6',
-                        borderRadius: 3,
-                      },
-                    }}
-                  />
-                </MuiCardContent>
-              </MuiCard>
-            </motion.div>
+            <Placa
+              titulo="Clases restantes"
+              icono={Dumbbell}
+              tono={agotado || planInhabilitado ? "alerta" : "naranja"}
+              extra={<ChipTV tono={agotado || planInhabilitado ? "alerta" : "normal"}>{agotado ? "Agotado" : planInhabilitado ? "Inhabilitado" : "Disponible"}</ChipTV>}
+              delay={0.15}
+            >
+              <Cifra color={agotado || planInhabilitado ? ROJO : TV.tinta}>{planInhabilitado ? "Sin acceso" : user.Clases_restantes}</Cifra>
+              <p className="mb-3 mt-2 text-sm font-semibold text-[color:var(--tv-tenue)]">De {user.Clases_pagadas} clases por mes</p>
+              <Barra valor={user.Clases_pagadas > 0 ? (user.Clases_restantes / user.Clases_pagadas) * 100 : 0} color={agotado ? ROJO : NARANJA} />
+            </Placa>
 
-            {/* GYMSPACE Coins */}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.4 }}>
-              <MuiCard
-                elevation={4}
-                sx={{
-                  height: '100%',
-                  background: isDarkMode
-                    ? 'linear-gradient(135deg, #27272a 0%, #3f3f46 100%)'
-                    : 'linear-gradient(135deg, #fff 0%, #fefce8 100%)',
-                  border: '1px solid rgba(234, 179, 8, 0.2)',
-                  '&:hover': { transform: 'translateY(-4px)', transition: 'transform 0.3s ease' },
-                }}
-              >
-                <MuiCardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                    <Typography variant="h6" fontWeight={900} color="text.secondary">
-                      GYMSPACE Coins
-                    </Typography>
-                    <Box
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 2,
-                        bgcolor: 'rgba(234, 179, 8, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Toll sx={{ color: '#eab308' }} />
-                    </Box>
-                  </Box>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                    <Typography variant="h5" fontWeight={700} color="#eab308">
-                      #{rankingAlumno ?? "-"}
-                    </Typography>
-                    <Typography variant="h6" color="text.secondary">
-                      •
-                    </Typography>
-                    <Typography variant="h5" fontWeight={700} color="#eab308">
-                      {planInhabilitado ? "0" : (user.GymCoins ?? 0)}
-                    </Typography>
-                    <Toll sx={{ color: '#eab308', fontSize: 24 }} />
-                  </Box>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.4 }}>
-                    ¡Participa del sorteo mensual! Acumula puntos asistiendo y mejorando tu plan.
-                  </Typography>
-                </MuiCardContent>
-              </MuiCard>
-            </motion.div>
-          </Box>
+            <Placa titulo="Gymspace Coins" icono={Coins} delay={0.2}>
+              <div className="flex items-end gap-4">
+                <div>
+                  <p className="mb-1 text-xs font-semibold text-[color:var(--tv-tenue)]">Puesto</p>
+                  <Cifra color={NARANJA}>#{rankingAlumno ?? "-"}</Cifra>
+                </div>
+                <div className="border-l border-[color:var(--tv-linea)] pl-4">
+                  <p className="mb-1 text-xs font-semibold text-[color:var(--tv-tenue)]">Coins</p>
+                  <Cifra>{planInhabilitado ? "0" : (user.GymCoins ?? 0)}</Cifra>
+                </div>
+              </div>
+              <p className="mt-3 text-sm leading-snug text-[color:var(--tv-tenue)]">¡Participá del sorteo mensual! Sumá puntos asistiendo y mejorando tu plan.</p>
+            </Placa>
+          </div>
 
           {/* Ranking GYMSPACE Coins */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.5 }}
+          <Placa
+            titulo="Ranking Gymspace Coins"
+            icono={Trophy}
+            extra={<ChipTV>Top 10 {user.Tipo_de_plan === "GIMNASIO" ? "gimnasio" : "club"}</ChipTV>}
+            className="mb-6"
+            cuerpo="px-0 py-0"
+            delay={0.25}
           >
-            <MuiCard elevation={4} sx={{ mb: 3 }}>
-              <Box
-                sx={{
-                  background: 'linear-gradient(135deg, #ff6a00, #f04b00)',
-                  p: 3,
-                  borderRadius: '16px 16px 0 0',
-                }}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <EmojiEvents sx={{ color: '#fbbf24', fontSize: 32 }} />
-                  <Box>
-                    <Typography variant="h6" sx={{ color: 'white', fontWeight: 700 }}>
-                      Ranking GYMSPACE Coins
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
-                      Los 10 mejores participantes {user.Tipo_de_plan === "GIMNASIO" ? "del GIMNASIO" : "del CLUB"}
-                    </Typography>
-                  </Box>
-                </Box>
-              </Box>
-              <MuiCardContent sx={{ p: 3 }}>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  {user?.Tipo_de_plan === "GIMNASIO"
-                    ? (topAlumnosCoins.top10Gimnasio || []).map((alumno: any, index: number) => {
-                      const esUsuarioActual = alumno.DNI === contextUser?.dni;
-                      return (
-                        <motion.div
-                          key={alumno.DNI}
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ duration: 0.4, delay: index * 0.05 }}
-                        >
-                          <Paper
-                            elevation={esUsuarioActual ? 8 : 2}
-                            sx={{
-                              p: 2,
-                              borderRadius: 3,
-                              border: esUsuarioActual ? '2px solid #eab308' : isDarkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.1)',
-                              bgcolor: esUsuarioActual ? (isDarkMode ? 'rgba(234, 179, 8, 0.15)' : 'rgba(234, 179, 8, 0.1)') : (isDarkMode ? '#1f1f23' : 'background.paper'),
-                              transition: 'all 0.3s ease',
-                              '&:hover': { transform: 'translateY(-2px)', boxShadow: 4 },
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                              <Typography
-                                variant="h6"
-                                fontWeight={800}
-                                color="primary.main"
-                                sx={{ minWidth: 20 }}
-                              >
-                                #{index + 1}
-                              </Typography>
-                              <Typography
-                                variant="body1"
-                                fontWeight={600}
-                              >
-                                {alumno.Nombre}
-                              </Typography>
-                            </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                              <Typography variant="h6" fontWeight={700} color="#eab308">
-                                {alumno.GymCoins}
-                              </Typography>
-                              <Toll sx={{ color: '#eab308', fontSize: 20 }} />
-                            </Box>
-                          </Paper>
-                        </motion.div>
-                      );
-                    })
-                    : (topAlumnosCoins.top10Clases || []).map((alumno: any, index: number) => {
-                      const esUsuarioActual = alumno.DNI === contextUser?.dni;
-                      return (
-                        <motion.div
-                          key={alumno.DNI}
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ duration: 0.4, delay: index * 0.05 }}
-                        >
-                          <Paper
-                            elevation={esUsuarioActual ? 8 : 2}
-                            sx={{
-                              p: 2,
-                              borderRadius: 3,
-                              border: esUsuarioActual ? '2px solid #eab308' : isDarkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.1)',
-                              bgcolor: esUsuarioActual ? (isDarkMode ? 'rgba(234, 179, 8, 0.15)' : 'rgba(234, 179, 8, 0.1)') : (isDarkMode ? '#1f1f23' : 'background.paper'),
-                              transition: 'all 0.3s ease',
-                              '&:hover': { transform: 'translateY(-2px)', boxShadow: 4 },
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                              <Typography
-                                variant="h6"
-                                fontWeight={800}
-                                color="primary.main"
-                                sx={{ minWidth: 40 }}
-                              >
-                                #{index + 1}
-                              </Typography>
-                              <Typography
-                                variant="body1"
-                                fontWeight={600}
-                              >
-                                {alumno.Nombre}
-                              </Typography>
-                            </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                              <Typography variant="h6" fontWeight={700} color="#eab308">
-                                {alumno.GymCoins}
-                              </Typography>
-                              <Toll sx={{ color: '#eab308', fontSize: 20 }} />
-                            </Box>
-                          </Paper>
-                        </motion.div>
-                      );
-                    })}
-                </Box>
-              </MuiCardContent>
-            </MuiCard>
-          </motion.div>
+            <div className={`${FC} flex gap-3 border-b border-[color:var(--tv-linea)] px-5 py-2 text-xs font-bold uppercase tracking-wider text-[color:var(--tv-tenue)]`}>
+              <span className="w-8">Pos</span><span className="flex-1">Alumno</span><span>Coins</span>
+            </div>
+            <ol>
+              {(user.Tipo_de_plan === "GIMNASIO" ? topAlumnosCoins.top10Gimnasio || [] : topAlumnosCoins.top10Clases || []).map((alumno: any, index: number) => {
+                const esUsuarioActual = alumno.DNI === contextUser?.dni
+                return (
+                  <motion.li
+                    key={alumno.DNI}
+                    initial={{ opacity: 0, x: -16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.4, delay: 0.3 + index * 0.04, ease: EASE }}
+                    className="flex items-center gap-3 px-5 py-2.5"
+                    style={{ background: esUsuarioActual ? NARANJA : index % 2 ? "transparent" : "var(--tv-fila)" }}
+                    aria-current={esUsuarioActual ? "true" : undefined}
+                  >
+                    <span className={`${FC} w-8 text-2xl font-extrabold tabular-nums ${esUsuarioActual ? "text-black" : index < 3 ? "text-brand-600 dark:text-brand-400" : "text-[color:var(--tv-tenue)]"}`}>{index + 1}</span>
+                    <span className={`min-w-0 flex-1 truncate font-semibold ${esUsuarioActual ? "text-black" : "text-[color:var(--tv-tinta)]"}`}>
+                      {alumno.Nombre}{esUsuarioActual && <span className={`${FC} ml-2 text-sm font-extrabold uppercase`}>· Vos</span>}
+                    </span>
+                    <span className={`${FC} text-2xl font-bold tabular-nums ${esUsuarioActual ? "text-black" : "text-[color:var(--tv-tinta)]"}`}>{alumno.GymCoins}</span>
+                  </motion.li>
+                )
+              })}
+            </ol>
+          </Placa>
 
           {/* Historial de pagos */}
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.6 }}>
-            <MuiCard elevation={4} sx={{ mb: 3 }}>
-              <Box
-                sx={{
-                  background: 'linear-gradient(135deg, #16a34a, #22c55e)',
-                  p: 3,
-                  borderRadius: '16px 16px 0 0',
-                }}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <MuiTrendingUp sx={{ color: 'white', fontSize: 32 }} />
-                  <Box>
-                    <Typography variant="h6" sx={{ color: 'white', fontWeight: 700 }}>
-                      Historial de Pagos
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
-                      Tus pagos recientes y renovaciones de membresía
-                    </Typography>
-                  </Box>
-                </Box>
-              </Box>
-              <MuiCardContent sx={{ p: 2, position: 'relative' }}>
-                {user.Pagos.length === 0 ? (
-                  <Box sx={{ py: 4, textAlign: 'center' }}>
-                    <Typography color="text.secondary">No hay pagos registrados aún.</Typography>
-                  </Box>
-                ) : (
-                  <>
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 2,
-                        maxHeight: 380,
-                        overflowY: 'auto',
-                        py: 1,
-                        px: 1,
-                        mb: 1,
-                        scrollbarWidth: 'none',
-                        msOverflowStyle: 'none',
-                        '&::-webkit-scrollbar': {
-                          display: 'none',
-                        },
-                      }}
-                    >
-                      {[...user.Pagos]
-                        .sort((a, b) =>
-                          dayjs(b.Fecha_de_Pago, "D/M/YYYY").unix() -
-                          dayjs(a.Fecha_de_Pago, "D/M/YYYY").unix()
-                        )
-                        .map((pago, index) => (
-                          <motion.div
-                            key={index}
-                            initial={{ opacity: 0, x: -20 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ duration: 0.3, delay: index * 0.05 }}
-                          >
-                            <Paper
-                              elevation={2}
-                              sx={{
-                                p: 2,
-                                borderRadius: 3,
-                                border: isDarkMode ? '1px solid rgba(22, 163, 74, 0.3)' : '1px solid rgba(22, 163, 74, 0.2)',
-                                bgcolor: isDarkMode ? '#1f1f23' : 'background.paper',
-                                '&:hover': {
-                                  boxShadow: 4,
-                                  transform: 'translateX(4px)',
-                                  transition: 'all 0.2s ease',
-                                },
-                              }}
-                            >
-                              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                                <Box>
-                                  <Typography variant="subtitle1" fontWeight={600} color="text.primary">
-                                    {pago.Tipo}
-                                  </Typography>
-                                  <Typography variant="caption" color="text.secondary">
-                                    {pago.Responsable}
-                                  </Typography>
-                                </Box>
-                                <Chip
-                                  size="small"
-                                  label={pago.Fecha_de_Vencimiento ? "Completado" : "Pendiente"}
-                                  color={pago.Fecha_de_Vencimiento ? "success" : "warning"}
-                                  sx={{ fontWeight: 600 }}
-                                />
-                              </Box>
-                              <Divider sx={{ my: 1.5 }} />
-                              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <Box sx={{ display: 'flex', gap: 3 }}>
-                                  <Box>
-                                    <Typography variant="caption" color="text.secondary" display="block">
-                                      Fecha
-                                    </Typography>
-                                    <Typography variant="body2" fontWeight={500}>
-                                      {pago.Fecha_de_Pago}
-                                    </Typography>
-                                  </Box>
-                                  <Box>
-                                    <Typography variant="caption" color="text.secondary" display="block">
-                                      Método
-                                    </Typography>
-                                    <Typography variant="body2" fontWeight={500}>
-                                      {pago.Metodo_de_Pago}
-                                    </Typography>
-                                  </Box>
-                                </Box>
-                                <Box sx={{ textAlign: 'right' }}>
-                                  <Typography variant="caption" color="text.secondary" display="block">
-                                    Monto
-                                  </Typography>
-                                  <Typography variant="h6" fontWeight={700} color="success.main">
-                                    ${pago.Monto}
-                                  </Typography>
-                                </Box>
-                              </Box>
-                            </Paper>
-                          </motion.div>
-                        ))}
-                    </Box>
-                    {user.Pagos.length > 3 && (
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          justifyContent: 'center',
-                          alignItems: 'center',
-                          pt: 2,
-                          pb: 1,
-                        }}
-                      >
-                        <motion.div
-                          animate={{ y: [0, 6, 0] }}
-                          transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-                        >
-                          <Box
-                            sx={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              color: 'text.secondary',
-                            }}
-                          >
-                            <Typography variant="caption" sx={{ mb: 0.5 }}>
-                              Desliza para ver más
-                            </Typography>
-                            <Box
-                              sx={{
-                                width: 24,
-                                height: 24,
-                                borderRadius: '50%',
-                                bgcolor: 'rgba(22, 163, 74, 0.1)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Box
-                                component="span"
-                                sx={{
-                                  width: 0,
-                                  height: 0,
-                                  borderLeft: '5px solid transparent',
-                                  borderRight: '5px solid transparent',
-                                  borderTop: '6px solid #16a34a',
-                                }}
-                              />
-                            </Box>
-                          </Box>
-                        </motion.div>
-                      </Box>
-                    )}
-                  </>
-                )}
-              </MuiCardContent>
-            </MuiCard>
-          </motion.div>
-
-          {/* Inscripción a Clases como cards */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.7 }}
+          <Placa
+            titulo="Historial de pagos"
+            icono={Receipt}
+            extra={user.Pagos.length > 0 ? <ChipTV>{user.Pagos.length} {user.Pagos.length === 1 ? "pago" : "pagos"}</ChipTV> : undefined}
+            className="mb-6"
+            cuerpo="px-0 py-0"
+            delay={0.3}
           >
-            {user.Tipo_de_plan === "CLASE" ? (
-              <MuiCard elevation={4} sx={{ mb: 3 }}>
-                <Box
-                  sx={{
-                    background: 'linear-gradient(135deg, #ff6a00, #ff7033)',
-                    p: 3,
-                    borderRadius: '16px 16px 0 0',
-                  }}
-                >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                    <CalendarMonth sx={{ color: 'white', fontSize: 32 }} />
-                    <Box>
-                      <Typography variant="h6" sx={{ color: 'white', fontWeight: 700 }}>
-                        Inscripción a Clases
-                      </Typography>
-                      <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.8)' }}>
-                        Elige tu clase y gestiona tu inscripción
-                      </Typography>
-                    </Box>
-                  </Box>
-                </Box>
-                <MuiCardContent sx={{ p: 3 }}>
-                  {loadingClases ? (
-                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                      <CircularProgress sx={{ color: 'primary.main' }} />
-                    </Box>
-                  ) : (
-                    clasesAgrupadas.map(({ dia, clases }) => (
-                      <Box key={dia} sx={{ mb: 4 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 3 }}>
-                          <Box
-                            sx={{
-                              width: 4,
-                              height: 28,
-                              bgcolor: 'primary.main',
-                              borderRadius: 2,
-                            }}
-                          />
-                          <Typography variant="h5" fontWeight={700} color="primary.main">
-                            {dia}
-                          </Typography>
-                        </Box>
+            {user.Pagos.length === 0 ? (
+              <p className="px-5 py-8 text-center font-semibold text-[color:var(--tv-tenue)]">No hay pagos registrados aún.</p>
+            ) : (
+              <>
+                <div className="max-h-[380px] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {[...user.Pagos]
+                    .sort((a, b) => dayjs(b.Fecha_de_Pago, "D/M/YYYY").unix() - dayjs(a.Fecha_de_Pago, "D/M/YYYY").unix())
+                    .map((pago, index) => (
+                      <motion.div
+                        key={index}
+                        initial={{ opacity: 0, x: -16 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.35, delay: 0.35 + Math.min(index, 8) * 0.04, ease: EASE }}
+                        className="flex items-center gap-4 border-b border-[color:var(--tv-linea)] px-5 py-3"
+                        style={{ background: index % 2 ? "transparent" : "var(--tv-fila)" }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`${FC} truncate text-lg font-bold uppercase leading-tight text-[color:var(--tv-tinta)]`}>{pago.Tipo}</span>
+                            <ChipTV tono={pago.Fecha_de_Vencimiento ? "normal" : "naranja"}>{pago.Fecha_de_Vencimiento ? "Completado" : "Pendiente"}</ChipTV>
+                          </div>
+                          <p className="mt-0.5 truncate text-sm text-[color:var(--tv-tenue)]">
+                            {pago.Fecha_de_Pago} · {pago.Metodo_de_Pago}{pago.Responsable ? ` · ${pago.Responsable}` : ""}
+                          </p>
+                        </div>
+                        <span className={`${FC} shrink-0 text-2xl font-bold tabular-nums text-[color:var(--tv-tinta)]`}>
+                          ${Number(pago.Monto || 0).toLocaleString("es-AR")}
+                        </span>
+                      </motion.div>
+                    ))}
+                </div>
+                {user.Pagos.length > 3 && (
+                  <p className="flex items-center justify-center gap-1.5 border-t border-[color:var(--tv-linea)] py-2 text-xs font-semibold text-[color:var(--tv-tenue)]">
+                    <ChevronDown className="h-4 w-4 motion-safe:animate-pulse" aria-hidden /> Deslizá para ver más
+                  </p>
+                )}
+              </>
+            )}
+          </Placa>
 
-                        {dia === diaHoy && clases.length === 0 ? (
-                          <Paper
-                            elevation={0}
-                            sx={{
-                              p: 3,
-                              textAlign: 'center',
-                              bgcolor: isDarkMode ? '#1f1f23' : 'grey.50',
-                              borderRadius: 3,
-                            }}
-                          >
-                            <Typography color="text.secondary">
-                              Ya pasaron todas las clases del día.
-                            </Typography>
-                          </Paper>
-                        ) : (
-                          <Box>
-                            <Box
-                              sx={{
-                                display: 'flex',
-                                gap: 2,
-                                overflowX: 'scroll',
-                                pb: 2,
-                                px: 0.5,
-                                alignItems: 'stretch',
-                                scrollbarWidth: 'thin',
-                                scrollbarColor: isDarkMode ? '#52525b #27272a' : '#d4d4d4 #f5f5f5',
-                                '&::-webkit-scrollbar': {
-                                  height: 8,
-                                  display: 'block',
-                                },
-                                '&::-webkit-scrollbar-track': {
-                                  bgcolor: isDarkMode ? '#27272a' : '#f5f5f5',
-                                  borderRadius: 4,
-                                },
-                                '&::-webkit-scrollbar-thumb': {
-                                  bgcolor: isDarkMode ? '#52525b' : '#d4d4d4',
-                                  borderRadius: 4,
-                                },
-                              }}
-                            >
-                              {clases.map((clase) => {
-                                const inscritos = clase.Inscriptos
-                                  ? clase.Inscriptos.split(",").map(d => d.trim()).filter(Boolean)
-                                  : [];
-                                const estaInscripto = inscritos.includes(contextUser!.dni);
+          {/* Inscripción a clases */}
+          {user.Tipo_de_plan === "CLASE" && (
+            <Placa titulo="Inscripción a clases" icono={CalendarDays} className="mb-6" cuerpo="px-0 pb-5 pt-0" delay={0.35}>
+              {loadingClases ? (
+                <div className="flex justify-center py-10">
+                  <Loader2 className="h-8 w-8 animate-spin text-brand-500" aria-label="Cargando clases" />
+                </div>
+              ) : (
+                clasesAgrupadas.map(({ dia, clases }) => (
+                  <div key={dia} className="pt-5">
+                    <div className="mb-3 flex items-stretch px-5">
+                      <span className="w-1 rounded-l-md bg-[color:var(--tv-tinta)]" aria-hidden />
+                      <h3 className={`${FC} rounded-r-md px-3 py-1 text-xl font-extrabold uppercase text-black`} style={{ background: NARANJA }}>
+                        {dia}{dia === diaHoy && <span className="ml-2 text-sm">· Hoy</span>}
+                      </h3>
+                    </div>
 
-                                const ARG_TZ = "America/Argentina/Buenos_Aires";
-                                const now = dayjs().tz(ARG_TZ);
+                    {clases.length === 0 ? (
+                      <p className="mx-5 rounded-lg px-4 py-5 text-center text-sm font-semibold text-[color:var(--tv-tenue)]" style={{ background: "var(--tv-fila)" }}>
+                        {dia === diaHoy ? "Ya pasaron todas las clases del día." : "Sin clases programadas."}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex snap-x gap-3 overflow-x-auto px-5 pb-3 [scrollbar-color:#3f3f46_transparent] [scrollbar-width:thin]">
+                          {clases.map((clase) => {
+                            const inscritos = clase.Inscriptos
+                              ? clase.Inscriptos.split(",").map(d => d.trim()).filter(Boolean)
+                              : []
+                            const estaInscripto = inscritos.includes(contextUser!.dni)
 
-                                const fechaClase = clase.ProximaFecha?.trim() || "";
-                                const [horaStr, minutoStr] = clase.Hora.split(":");
-                                const claseDate = dayjs(fechaClase, ["D/M/YYYY", "DD/MM/YYYY"])
-                                  .hour(parseInt(horaStr, 10))
-                                  .minute(parseInt(minutoStr, 10))
-                                  .tz(ARG_TZ);
+                            const ARG_TZ = "America/Argentina/Buenos_Aires"
+                            const now = dayjs().tz(ARG_TZ)
 
-                                const minutosParaClase = claseDate.diff(now, "minute");
-                                const minutosDesdeClase = now.diff(claseDate, "minute");
+                            const fechaClase = clase.ProximaFecha?.trim() || ""
+                            const [horaStr, minutoStr] = clase.Hora.split(":")
+                            const claseDate = dayjs(fechaClase, ["D/M/YYYY", "DD/MM/YYYY"])
+                              .hour(parseInt(horaStr, 10))
+                              .minute(parseInt(minutoStr, 10))
+                              .tz(ARG_TZ)
 
-                                let estado = "";
-                                let puedeActuar = false;
+                            const minutosParaClase = claseDate.diff(now, "minute")
+                            const minutosDesdeClase = now.diff(claseDate, "minute")
 
-                                if (minutosDesdeClase >= 0) {
-                                  estado = "Clase finalizada";
-                                } else if (!estaInscripto && inscritos.length >= Number(clase["Cupo maximo"])) {
-                                  estado = "Cupo completo";
-                                } else if (!estaInscripto && minutosParaClase < 30) {
-                                  estado = "Inscripción cerrada";
-                                } else if (estaInscripto && minutosDesdeClase > 60) {
-                                  estado = "Desuscripción cerrada";
-                                } else {
-                                  estado = estaInscripto ? "Desuscribirse" : "Inscribirse";
-                                  puedeActuar = true;
-                                }
+                            let estado = ""
+                            let puedeActuar = false
 
-                                const cupoPercentage = (inscritos.length / Number(clase["Cupo maximo"])) * 100;
+                            if (minutosDesdeClase >= 0) {
+                              estado = "Clase finalizada"
+                            } else if (!estaInscripto && inscritos.length >= Number(clase["Cupo maximo"])) {
+                              estado = "Cupo completo"
+                            } else if (!estaInscripto && minutosParaClase < 30) {
+                              estado = "Inscripción cerrada"
+                            } else if (estaInscripto && minutosDesdeClase > 60) {
+                              estado = "Desuscripción cerrada"
+                            } else {
+                              estado = estaInscripto ? "Desuscribirse" : "Inscribirse"
+                              puedeActuar = true
+                            }
 
-                                return (
-                                  <Paper
-                                    key={clase.ID}
-                                    elevation={3}
-                                    sx={{
-                                      px: 0,
-                                      borderRadius: 3,
-                                      overflow: 'hidden',
-                                      border: estaInscripto ? '2px solid #ff6a00' : isDarkMode ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(0,0,0,0.1)',
-                                      transition: 'all 0.3s ease',
-                                      minWidth: { xs: 280, sm: 300 },
-                                      maxWidth: { xs: 280, sm: 300 },
-                                      flexShrink: 0,
-                                      bgcolor: isDarkMode ? '#1f1f23' : 'background.paper',
-                                      '&:hover': {
-                                        transform: 'translateY(-4px)',
-                                        boxShadow: 6,
-                                      },
-                                    }}
-                                  >
-                                    <Box
-                                      sx={{
-                                        background: estaInscripto
-                                          ? 'linear-gradient(135deg, #ff6a00, #ff7033)'
-                                          : isDarkMode ? 'linear-gradient(135deg, #2a2a2e, #35353a)' : 'linear-gradient(135deg, #f5f5f5, #fff)',
-                                        p: 2.5,
-                                        borderBottom: isDarkMode ? '1px solid rgba(255,255,255,0.05)' : '1px solid rgba(0,0,0,0.05)',
-                                      }}
-                                    >
-                                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                                        <Typography
-                                          variant="h6"
-                                          fontWeight={700}
-                                          sx={{ color: estaInscripto ? 'white' : 'text.primary', fontSize: '1.1rem' }}
-                                        >
-                                          {clase["Nombre de clase"]}
-                                        </Typography>
-                                        {estaInscripto && (
-                                          <Chip
-                                            size="small"
-                                            label="INSCRIPTO"
-                                            sx={{
-                                              bgcolor: 'rgba(255,255,255,0.2)',
-                                              color: 'white',
-                                              fontWeight: 600,
-                                              fontSize: '0.7rem',
-                                            }}
-                                          />
-                                        )}
-                                      </Box>
-                                      <Typography
-                                        variant="body2"
-                                        fontWeight={500}
-                                        sx={{ color: estaInscripto ? 'rgba(255,255,255,0.9)' : 'text.secondary' }}
-                                      >
-                                        {clase.Dia} — {clase.ProximaFecha}
-                                      </Typography>
-                                    </Box>
+                            const cupoPercentage = (inscritos.length / Number(clase["Cupo maximo"])) * 100
+                            const cargando = loadingClaseId === clase.ID
 
-                                    <Box sx={{ p: 2.5 }}>
-                                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                                        <Box
-                                          sx={{
-                                            width: 36,
-                                            height: 36,
-                                            borderRadius: 2,
-                                            bgcolor: 'rgba(255, 106, 0, 0.1)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                          }}
-                                        >
-                                          <FitnessCenter sx={{ color: 'primary.main', fontSize: 20 }} />
-                                        </Box>
-                                        <Typography variant="h5" fontWeight={700} color="text.primary">
-                                          {clase.Hora}hs
-                                        </Typography>
-                                      </Box>
-
-                                      <Box sx={{ mb: 2 }}>
-                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                                          <Typography variant="body2" fontWeight={500} color="text.secondary">
-                                            Cupos disponibles
-                                          </Typography>
-                                          <Typography variant="body1" fontWeight={700} color="text.primary">
-                                            {inscritos.length}/{clase["Cupo maximo"]}
-                                          </Typography>
-                                        </Box>
-                                        <LinearProgress
-                                          variant="determinate"
-                                          value={cupoPercentage}
-                                          sx={{
-                                            height: 8,
-                                            borderRadius: 4,
-                                            bgcolor: 'rgba(0,0,0,0.1)',
-                                            '& .MuiLinearProgress-bar': {
-                                              bgcolor: cupoPercentage >= 100 ? 'error.main' : cupoPercentage >= 80 ? 'warning.main' : 'primary.main',
-                                              borderRadius: 4,
-                                            },
-                                          }}
-                                        />
-                                      </Box>
-
-                                      <button
-                                        onClick={() =>
-                                          puedeActuar && handleSubscribe(clase.ID, estado === "Desuscribirse")
-                                        }
-                                        disabled={!puedeActuar || loadingClaseId === clase.ID}
-                                        className={`w-full py-3 rounded-xl font-bold btn-press transition-all duration-200 ${puedeActuar
-                                          ? estado === "Desuscribirse"
-                                            ? "bg-rose-500 text-white hover:bg-rose-600 shadow-md hover:shadow-lg"
-                                            : "bg-brand-500 hover:bg-brand-600 text-white shadow-brand-btn"
-                                          : "bg-muted text-muted-foreground cursor-not-allowed"
-                                          }`}
-                                      >
-                                        {loadingClaseId === clase.ID ? (
-                                          <div className="flex items-center justify-center">
-                                            <svg
-                                              className="animate-spin mr-2 h-5 w-5 text-white"
-                                              xmlns="http://www.w3.org/2000/svg"
-                                              fill="none"
-                                              viewBox="0 0 24 24"
-                                            >
-                                              <circle
-                                                className="opacity-25"
-                                                cx="12"
-                                                cy="12"
-                                                r="10"
-                                                stroke="currentColor"
-                                                strokeWidth="4"
-                                              />
-                                              <path
-                                                className="opacity-75"
-                                                fill="currentColor"
-                                                d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 100 16v-4l-3 3 3 3v-4a8 8 0 01-8-8z"
-                                              />
-                                            </svg>
-                                            {estado === "Desuscribirse" ? "Desuscribiendo..." : "Inscribiendo..."}
-                                          </div>
-                                        ) : (
-                                          estado
-                                        )}
-                                      </button>
-                                    </Box>
-                                  </Paper>
-                                );
-                              })}
-                            </Box>
-                            {clases.length > 1 && (
-                              <Box
-                                sx={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: 1,
-                                  mt: 2,
-                                  color: 'text.secondary',
-                                }}
+                            return (
+                              <article
+                                key={clase.ID}
+                                className="flex w-[272px] shrink-0 snap-start flex-col overflow-hidden rounded-xl sm:w-[290px]"
+                                style={{ background: TV.bloque, boxShadow: estaInscripto ? `inset 0 0 0 2px ${NARANJA}` : "inset 0 0 0 1px var(--tv-linea)" }}
                               >
-                                <motion.div
-                                  animate={{ x: [0, 8, 0] }}
-                                  transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-                                >
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <Typography variant="body1" sx={{ fontWeight: 500, letterSpacing: 0.5 }}>
-                                      Desliza para ver más horarios
-                                    </Typography>
-                                    <Box component="span" sx={{ fontSize: '1rem' }}>👉</Box>
-                                  </Box>
-                                </motion.div>
-                              </Box>
-                            )}
-                          </Box>
+                                <div className="flex items-start justify-between gap-2 px-4 pb-2 pt-3" style={estaInscripto ? { background: NARANJA } : undefined}>
+                                  <h4 className={`${FC} text-xl font-bold uppercase leading-tight ${estaInscripto ? "text-black" : "text-[color:var(--tv-tinta)]"}`}>
+                                    {clase["Nombre de clase"]}
+                                  </h4>
+                                  {estaInscripto && <span className={`${FC} shrink-0 rounded-[5px] bg-black px-2 py-0.5 text-xs font-extrabold uppercase text-brand-500`}>Inscripto</span>}
+                                </div>
+                                <div className="flex flex-1 flex-col gap-3 px-4 pb-4 pt-3">
+                                  <div>
+                                    <span className={`${FC} block text-4xl font-extrabold leading-none tabular-nums text-[color:var(--tv-tinta)]`}>
+                                      {clase.Hora}<span className="ml-1 text-lg text-[color:var(--tv-tenue)]">hs</span>
+                                    </span>
+                                    <span className="mt-1 block text-sm font-semibold text-[color:var(--tv-tenue)]">{clase.Dia} {clase.ProximaFecha}</span>
+                                  </div>
+                                  <div>
+                                    <div className="mb-1.5 flex justify-between text-sm">
+                                      <span className="font-semibold text-[color:var(--tv-tenue)]">Cupos ocupados</span>
+                                      <span className={`${FC} text-lg font-bold tabular-nums text-[color:var(--tv-tinta)]`}>{inscritos.length}/{clase["Cupo maximo"]}</span>
+                                    </div>
+                                    <Barra valor={cupoPercentage} color={cupoPercentage >= 100 ? ROJO : cupoPercentage >= 80 ? "#f59e0b" : NARANJA} />
+                                  </div>
+                                  <button
+                                    onClick={() => puedeActuar && handleSubscribe(clase.ID, estado === "Desuscribirse")}
+                                    disabled={!puedeActuar || cargando}
+                                    className={`${FC} mt-auto flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-lg font-extrabold uppercase tracking-wide transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:scale-[0.98] ${puedeActuar
+                                      ? estado === "Desuscribirse"
+                                        ? "bg-red-500 text-white hover:bg-red-600"
+                                        : "bg-brand-500 text-black hover:brightness-110"
+                                      : "cursor-not-allowed bg-[color:var(--tv-fila)] text-[color:var(--tv-tenue)]"
+                                      }`}
+                                  >
+                                    {cargando ? (
+                                      <>
+                                        <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                                        {estado === "Desuscribirse" ? "Desuscribiendo..." : "Inscribiendo..."}
+                                      </>
+                                    ) : (
+                                      estado
+                                    )}
+                                  </button>
+                                </div>
+                              </article>
+                            )
+                          })}
+                        </div>
+                        {clases.length > 1 && (
+                          <p className="flex items-center justify-center gap-1 text-sm font-semibold text-[color:var(--tv-tenue)]">
+                            Deslizá para ver más horarios <ChevronRight className="h-4 w-4 animate-pulse" aria-hidden />
+                          </p>
                         )}
-                      </Box>
-
-                    ))
-                  )}
-                </MuiCardContent>
-              </MuiCard>
-            ) : null}
-          </motion.div>
+                      </>
+                    )}
+                  </div>
+                ))
+              )}
+            </Placa>
+          )}
         </Box>
       </div>
     </ThemeProvider>

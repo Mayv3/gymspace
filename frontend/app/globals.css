@@ -224,3 +224,27 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   scrollbar-width: thin;
   scrollbar-color: var(--sb-thumb-color) transparent;
 }
+
+/* Placas del panel del alumno (estética de transmisión): colores por tema */
+:root {
+  --tv-fondo: #ffffff;
+  --tv-bloque: #f1f1f3;
+  --tv-tinta: #141416;
+  --tv-tenue: rgba(20, 20, 22, 0.64);
+  --tv-fila: rgba(0, 0, 0, 0.035);
+  --tv-linea: rgba(0, 0, 0, 0.09);
+  --tv-pista: rgba(0, 0, 0, 0.08);
+  --tv-barrido: rgba(0, 0, 0, 0.018);
+  --tv-sombra: 0 14px 32px -22px rgba(20, 20, 22, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+.dark {
+  --tv-fondo: #0d0d0f;
+  --tv-bloque: #1c1c1f;
+  --tv-tinta: #ffffff;
+  --tv-tenue: rgba(255, 255, 255, 0.68);
+  --tv-fila: rgba(255, 255, 255, 0.04);
+  --tv-linea: rgba(255, 255, 255, 0.1);
+  --tv-pista: rgba(255, 255, 255, 0.08);
+  --tv-barrido: rgba(255, 255, 255, 0.022);
+  --tv-sombra: 0 16px 36px -22px rgba(0, 0, 0, 0.75);
+}
