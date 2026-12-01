@@ -50,6 +50,39 @@ console.log = (...args) => {
 let sock = null
 let mensajeInicioEnviado = false
 let connectedAt = null
+let reintentos = 0
+let reconexionPendiente = null
+let alertaConflictoEnviada = false
+
+const NOMBRES_DESCONEXION = Object.fromEntries(
+  Object.entries(DisconnectReason).filter(([, v]) => typeof v === 'number').map(([k, v]) => [v, k])
+)
+
+// Espera creciente entre reintentos: 3s, 6s, 12s, 24s, 48s, tope 60s
+const esperaReintento = () => Math.min(3000 * 2 ** reintentos, 60000)
+
+function programarReconexion(ms) {
+  if (reconexionPendiente) return
+  reintentos++
+  console.log(`🔄 WhatsApp reconectando en ${Math.round(ms / 1000)}s (intento ${reintentos})`)
+  reconexionPendiente = setTimeout(() => {
+    reconexionPendiente = null
+    iniciarWhatsapp().catch(err => {
+      console.error('❌ Error reiniciando WhatsApp:', err.message)
+      programarReconexion(esperaReintento())
+    })
+  }, ms)
+}
+
+// Cierra el socket anterior para no acumular conexiones ni listeners en cada reintento
+function cerrarSocketAnterior() {
+  if (!sock) return
+  try {
+    sock.ev.removeAllListeners()
+    sock.end(undefined)
+  } catch { }
+  sock = null
+}
 
 /* ================= INICIAR ================= */
 
@@ -57,7 +90,9 @@ export async function iniciarWhatsapp() {
   const { state, saveCreds } = await useSupabaseAuthState()
   const { version } = await fetchLatestBaileysVersion()
 
-  sock = makeWASocket({
+  cerrarSocketAnterior()
+
+  const socketActual = makeWASocket({
     version,
     browser: Browsers.ubuntu('Chrome'),
     auth: {
@@ -68,10 +103,14 @@ export async function iniciarWhatsapp() {
     connectTimeoutMs: 60000,
     retryRequestDelayMs: 2000
   })
+  sock = socketActual
 
-  sock.ev.on('creds.update', saveCreds)
+  socketActual.ev.on('creds.update', saveCreds)
 
-  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+  socketActual.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    // Eventos de un socket viejo que ya fue reemplazado: se ignoran
+    if (socketActual !== sock) return
+
     if (qr) {
       console.log('📲 Escaneá el QR con tu celular:')
       qrcode.generate(qr, { small: true })
@@ -79,6 +118,8 @@ export async function iniciarWhatsapp() {
 
     if (connection === 'open') {
       connectedAt = Date.now()
+      reintentos = 0
+      alertaConflictoEnviada = false
       console.log('✅ WhatsApp conectado')
       if (!mensajeInicioEnviado) {
         mensajeInicioEnviado = true
@@ -91,17 +132,34 @@ export async function iniciarWhatsapp() {
       const statusCode = (lastDisconnect?.error instanceof Boom)
         ? lastDisconnect.error.output.statusCode
         : null
+      const motivo = NOMBRES_DESCONEXION[statusCode] ?? 'desconocido'
+      const detalle = lastDisconnect?.error?.message ?? 'sin detalle'
+      const segundosConectado = connectedAt ? Math.round((Date.now() - connectedAt) / 1000) : 0
+      connectedAt = null
 
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut
-      const tiempoConectado = connectedAt ? Date.now() - connectedAt : 0
+      console.log(`⚠️ WhatsApp desconectado — código ${statusCode ?? '-'} (${motivo}): ${detalle}${segundosConectado ? ` | estuvo conectado ${segundosConectado}s` : ''}`)
 
-      if (shouldReconnect) {
-        if (tiempoConectado > 10000) console.log('🔄 WhatsApp reconectando...')
-        setTimeout(iniciarWhatsapp, 3000)
-      } else {
+      if (statusCode === DisconnectReason.loggedOut) {
+        cerrarSocketAnterior()
         console.log('🚪 Sesión cerrada — escaneá el QR de nuevo')
         await alertarDesconexion('Sesión cerrada (logged out). Necesitás escanear el QR de nuevo.')
+        return
       }
+
+      if (statusCode === DisconnectReason.connectionReplaced) {
+        // Otra conexión con la misma sesión (backend local, o el servidor viejo durante un deploy).
+        // Se espera 1 minuto antes de reintentar para no pelearse cada pocos segundos.
+        console.log('🚫 Otra conexión está usando esta sesión de WhatsApp (¿backend local corriendo?)')
+        if (!alertaConflictoEnviada) {
+          alertaConflictoEnviada = true
+          await alertarDesconexion('Otra conexión está usando la misma sesión de WhatsApp (connectionReplaced). Revisá que no haya un backend local corriendo.')
+        }
+        programarReconexion(60000)
+        return
+      }
+
+      // restartRequired es normal después de escanear el QR: se reconecta enseguida
+      programarReconexion(statusCode === DisconnectReason.restartRequired ? 1000 : esperaReintento())
     }
   })
 }
