@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 import customParseFormat from 'dayjs/plugin/customParseFormat.js'
 import dotenv from 'dotenv'
 import fetch from 'node-fetch'
-import { makeWASocket, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys'
+import { makeWASocket, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } from '@whiskeysockets/baileys'
 import { Boom } from '@hapi/boom'
 import P from 'pino'
 import qrcode from 'qrcode-terminal'
@@ -84,11 +84,29 @@ function cerrarSocketAnterior() {
   sock = null
 }
 
+// Versión de WhatsApp Web a anunciar. La de fetchLatestBaileysVersion puede quedar vieja
+// y WhatsApp la rechaza con 405 (Connection Failure); se toma la actual de web.whatsapp.com.
+let ultimaVersionLogueada = null
+async function obtenerVersionWhatsapp() {
+  let resultado = await fetchLatestWaWebVersion().catch(() => null)
+  let origen = 'web.whatsapp.com'
+  if (!resultado?.isLatest) {
+    resultado = await fetchLatestBaileysVersion()
+    origen = 'baileys (respaldo)'
+  }
+  const texto = resultado.version.join('.')
+  if (texto !== ultimaVersionLogueada) {
+    ultimaVersionLogueada = texto
+    console.log(`📱 Versión de WhatsApp Web: ${texto} (${origen})`)
+  }
+  return resultado.version
+}
+
 /* ================= INICIAR ================= */
 
 export async function iniciarWhatsapp() {
   const { state, saveCreds } = await useSupabaseAuthState()
-  const { version } = await fetchLatestBaileysVersion()
+  const version = await obtenerVersionWhatsapp()
 
   cerrarSocketAnterior()
 
