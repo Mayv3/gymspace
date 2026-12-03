@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Loader2, QrCode, Smartphone } from 'lucide-react'
 import { notify } from '@/lib/toast'
+import MePasoAlgo from './MePasoAlgo'
 
 type Estado = 'iniciando' | 'conectando' | 'esperando_qr' | 'conectado' | 'desvinculado' | 'deshabilitado'
 
@@ -27,7 +28,7 @@ const ETIQUETAS: Record<Estado, { texto: string; color: string }> = {
     deshabilitado: { texto: 'Deshabilitado en este servidor', color: 'bg-muted-foreground' },
 }
 
-export default function WhatsappConexion() {
+export default function WhatsappConexion({ origen }: { origen: string }) {
     const [info, setInfo] = useState<EstadoWhatsapp | null>(null)
     const [error, setError] = useState(false)
     const [vinculando, setVinculando] = useState(false)
@@ -73,13 +74,14 @@ export default function WhatsappConexion() {
 
     return (
         <Card className="bg-card shadow-soft border border-border/60 rounded-2xl">
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
                 <CardTitle className="flex items-center gap-2 text-lg font-bold">
                     <span className="w-10 h-10 rounded-xl bg-brand-50 text-brand-500 flex items-center justify-center dark:bg-brand-900/30">
                         <Smartphone className="h-5 w-5" />
                     </span>
                     Conexión de WhatsApp
                 </CardTitle>
+                <MePasoAlgo origen={origen} />
             </CardHeader>
 
             <CardContent className="p-6 space-y-4">

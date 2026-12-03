@@ -275,7 +275,7 @@ export default function ReceptionistDashboard() {
 
         {selectedSection === "difusion" && (
           <div className="space-y-6">
-            <WhatsappConexion />
+            <WhatsappConexion origen="Recepción" />
             <WhatsappBroadcast />
             <EmailBroadcast />
           </div>

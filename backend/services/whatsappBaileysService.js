@@ -467,6 +467,34 @@ async function enviarDifusion(destinatarios, mensaje) {
   }
 }
 
+/* ================= AVISO "ME PASÓ ALGO" ================= */
+
+// Botón del panel: le avisa a Nico por WhatsApp. Si WhatsApp no está conectado
+// (o falla el envío), el aviso sale por email para que no se pierda.
+export async function avisarANico({ detalle = '', origen = '' } = {}) {
+  const texto = [
+    '🆘 Hola Nico, me pasó algo en Gymspace',
+    origen ? `Desde: ${origen}` : null,
+    detalle.trim() ? `\n${detalle.trim()}` : null,
+    `\n${dayjs().format('DD/MM/YYYY HH:mm')}`
+  ].filter(Boolean).join('\n')
+
+  if (sock && estado === 'conectado') {
+    try {
+      await sock.sendMessage(MI_NUMERO, { text: texto })
+      console.log('🆘 Aviso "me pasó algo" enviado por WhatsApp')
+      return { via: 'whatsapp' }
+    } catch (err) {
+      console.error('⚠️ No se pudo enviar el aviso por WhatsApp:', err.message)
+    }
+  }
+
+  const escapar = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  await enviarMailAlerta('🆘 Me pasó algo — Gymspace', `<p>${escapar(texto).replace(/\n/g, '<br>')}</p>`)
+  console.log('🆘 Aviso "me pasó algo" enviado por email (WhatsApp no disponible)')
+  return { via: 'email' }
+}
+
 /* ================= ALERTA EMAIL ================= */
 
 export async function simularError() {

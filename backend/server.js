@@ -23,7 +23,7 @@ import rewindRoutes from './routes/rewind.routes.js';
 
 import { getAlumnosFromSheet } from './services/googleSheets.js';
 import { enviarRankingEmail, enviarRecordatoriosPorLotes } from './services/recordatorioEmail.js';
-import { iniciarWhatsapp, triggerRecordatorios, simularRecordatorios, simularError, difusionWhatsapp, estadoWhatsapp, vincularWhatsapp } from './services/whatsappBaileysService.js';
+import { iniciarWhatsapp, triggerRecordatorios, simularRecordatorios, simularError, difusionWhatsapp, estadoWhatsapp, vincularWhatsapp, avisarANico } from './services/whatsappBaileysService.js';
 
 dotenv.config();
 
@@ -134,6 +134,20 @@ app.post('/api/whatsapp/vincular', async (req, res) => {
   } catch (err) {
     console.error('❌ Error en vincular whatsapp:', err.message)
     return res.status(500).json({ error: err.message })
+  }
+});
+
+app.post('/api/whatsapp/me-paso-algo', async (req, res) => {
+  const { detalle, origen } = req.body || {}
+  try {
+    const resultado = await avisarANico({
+      detalle: String(detalle || '').slice(0, 1000),
+      origen: String(origen || '').slice(0, 100)
+    })
+    return res.status(200).json(resultado)
+  } catch (err) {
+    console.error('❌ Error en me-paso-algo:', err.message)
+    return res.status(500).json({ error: 'No se pudo enviar el aviso' })
   }
 });
 

@@ -316,7 +316,7 @@ export default function AdministratorDashboard() {
 
         {selectedSection === "difusion" && (
           <div className="space-y-6">
-            <WhatsappConexion />
+            <WhatsappConexion origen="Panel de administración" />
             <WhatsappBroadcast />
             <EmailBroadcast />
           </div>
