@@ -2,6 +2,7 @@ import { initAuthCreds, BufferJSON } from '@whiskeysockets/baileys'
 import supabase from '../db/supabase.js'
 
 const TABLE = 'whatsapp_session'
+const LOTE_LECTURA = 50
 
 async function read(id) {
   const { data } = await supabase
@@ -92,13 +93,21 @@ export async function useSupabaseAuthState() {
       keys: {
         get: async (type, ids) => {
           const rowIds = ids.map(id => `${prefijo}keys:${type}:${id}`)
-          const { data } = await supabase
-            .from(TABLE)
-            .select('id, data')
-            .in('id', rowIds)
+
+          // De a tandas para que la URL del GET no quede gigante
+          const filas = []
+          for (let i = 0; i < rowIds.length; i += LOTE_LECTURA) {
+            const { data, error } = await supabase
+              .from(TABLE)
+              .select('id, data')
+              .in('id', rowIds.slice(i, i + LOTE_LECTURA))
+            // Si falla no se devuelve "vacío": Baileys creería que no hay sesión y pisaría las claves buenas
+            if (error) throw new Error(`No se pudieron leer las claves de WhatsApp (${type}): ${error.message}`)
+            filas.push(...(data ?? []))
+          }
 
           const result = {}
-          for (const row of data ?? []) {
+          for (const row of filas) {
             const keyId = row.id.slice(`${prefijo}keys:${type}:`.length)
             try {
               result[keyId] = JSON.parse(row.data.value, BufferJSON.reviver)
@@ -130,7 +139,9 @@ export async function useSupabaseAuthState() {
           const ops = []
           if (toUpsert.length) ops.push(supabase.from(TABLE).upsert(toUpsert))
           if (toDelete.length) ops.push(supabase.from(TABLE).delete().in('id', toDelete))
-          await Promise.all(ops)
+          const resultados = await Promise.all(ops)
+          const fallo = resultados.find(r => r.error)
+          if (fallo) throw new Error(`No se pudieron guardar las claves de WhatsApp: ${fallo.error.message}`)
         }
       }
     },

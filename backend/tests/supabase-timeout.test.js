@@ -42,6 +42,27 @@ test('lectura colgada: reintenta hasta 3 veces', async () => {
   assert.equal(llamado.veces, 3);
 });
 
+test('lectura con "fetch failed": reintenta y devuelve la respuesta', async () => {
+  let veces = 0;
+  const fetchQueSeCae = () => {
+    veces++;
+    if (veces === 1) return Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }));
+    return Promise.resolve(new Response('[]', { status: 200 }));
+  };
+  const f = crearFetchConTimeout(fetchQueSeCae, { timeoutMs: 1000, intentos: 3 });
+  const res = await silenciar(() => f('https://x.supabase.co/rest/v1/whatsapp_session', { method: 'GET' }));
+  assert.equal(res.status, 200);
+  assert.equal(veces, 2);
+});
+
+test('escritura con "fetch failed": no reintenta', async () => {
+  let veces = 0;
+  const fetchQueSeCae = () => { veces++; return Promise.reject(new TypeError('fetch failed')); };
+  const f = crearFetchConTimeout(fetchQueSeCae, { timeoutMs: 1000, intentos: 3 });
+  await silenciar(() => assert.rejects(f('https://x.supabase.co/rest/v1/pagos', { method: 'POST' })));
+  assert.equal(veces, 1);
+});
+
 test('lectura que se recupera al reintentar: devuelve la respuesta', async () => {
   let veces = 0;
   const fetchFlaky = (_url, init) => {

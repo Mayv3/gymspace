@@ -27,10 +27,15 @@ export function crearFetchConTimeout(baseFetch, { timeoutMs = TIMEOUT_MS, intent
       try {
         return await baseFetch(input, { ...init, signal });
       } catch (err) {
-        const fueTimeout = err?.name === 'TimeoutError' && !init.signal?.aborted;
+        const cancelada = Boolean(init.signal?.aborted);
+        const fueTimeout = err?.name === 'TimeoutError' && !cancelada;
+        // "fetch failed": la conexión se cayó antes de responder (ECONNRESET, socket cerrado, DNS…)
+        const fueErrorDeRed = err?.name === 'TypeError' && !cancelada;
         const ruta = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
-        console.error(`⚠️ Supabase ${fueTimeout ? 'timeout' : 'error'} (intento ${intento}/${maxIntentos}) ${init.method || 'GET'} ${ruta}: ${err?.message}`);
-        if (!fueTimeout || intento >= maxIntentos) throw err;
+        const causa = err?.cause ? ` (${err.cause.code || err.cause.message || err.cause})` : '';
+        console.error(`⚠️ Supabase ${fueTimeout ? 'timeout' : 'error'} (intento ${intento}/${maxIntentos}) ${init.method || 'GET'} ${ruta}: ${err?.message}${causa} [url ${url.length} caracteres]`);
+        if (!(fueTimeout || fueErrorDeRed) || intento >= maxIntentos) throw err;
+        if (fueErrorDeRed) await new Promise(r => setTimeout(r, 300 * intento));
       }
     }
   };

@@ -481,7 +481,12 @@ export async function avisarANico({ detalle = '', origen = '' } = {}) {
 
   if (sock && estado === 'conectado') {
     try {
-      await sock.sendMessage(MI_NUMERO, { text: texto })
+      // Si WhatsApp se traba (por ejemplo, leyendo claves de Supabase), no se deja esperando al que avisa
+      let tope
+      await Promise.race([
+        sock.sendMessage(MI_NUMERO, { text: texto }),
+        new Promise((_, reject) => { tope = setTimeout(() => reject(new Error('tardó más de 15s')), 15000) })
+      ]).finally(() => clearTimeout(tope))
       console.log('🆘 Aviso "me pasó algo" enviado por WhatsApp')
       return { via: 'whatsapp' }
     } catch (err) {
