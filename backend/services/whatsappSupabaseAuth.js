@@ -58,17 +58,40 @@ async function migrateKeysBlob() {
   await supabase.from(TABLE).delete().eq('id', 'keys')
 }
 
-export async function useSupabaseAuthState() {
-  await migrateKeysBlob()
+// Cada vinculación nueva usa su propio prefijo de filas, así la sesión anterior queda guardada
+// tal cual (no se borra nada). La sesión original usa el prefijo vacío.
+const FILA_SESION_ACTIVA = 'sesion-activa'
 
-  const creds = (await read('creds')) ?? initAuthCreds()
+export async function obtenerPrefijoSesion() {
+  const { data } = await supabase
+    .from(TABLE)
+    .select('data')
+    .eq('id', FILA_SESION_ACTIVA)
+    .maybeSingle()
+  return data?.data?.prefijo ?? ''
+}
+
+export async function crearPrefijoSesionNuevo() {
+  const prefijo = `s${Date.now()}:`
+  const { error } = await supabase
+    .from(TABLE)
+    .upsert({ id: FILA_SESION_ACTIVA, data: { prefijo }, updated_at: new Date().toISOString() })
+  if (error) throw new Error(`No se pudo crear la sesión nueva: ${error.message}`)
+  return prefijo
+}
+
+export async function useSupabaseAuthState() {
+  const prefijo = await obtenerPrefijoSesion()
+  if (prefijo === '') await migrateKeysBlob()
+
+  const creds = (await read(`${prefijo}creds`)) ?? initAuthCreds()
 
   return {
     state: {
       creds,
       keys: {
         get: async (type, ids) => {
-          const rowIds = ids.map(id => `keys:${type}:${id}`)
+          const rowIds = ids.map(id => `${prefijo}keys:${type}:${id}`)
           const { data } = await supabase
             .from(TABLE)
             .select('id, data')
@@ -76,7 +99,7 @@ export async function useSupabaseAuthState() {
 
           const result = {}
           for (const row of data ?? []) {
-            const keyId = row.id.slice(`keys:${type}:`.length)
+            const keyId = row.id.slice(`${prefijo}keys:${type}:`.length)
             try {
               result[keyId] = JSON.parse(row.data.value, BufferJSON.reviver)
             } catch {
@@ -91,7 +114,7 @@ export async function useSupabaseAuthState() {
 
           for (const [type, typeData] of Object.entries(data)) {
             for (const [id, val] of Object.entries(typeData)) {
-              const rowId = `keys:${type}:${id}`
+              const rowId = `${prefijo}keys:${type}:${id}`
               if (val != null) {
                 toUpsert.push({
                   id: rowId,
@@ -111,6 +134,6 @@ export async function useSupabaseAuthState() {
         }
       }
     },
-    saveCreds: () => write('creds', creds)
+    saveCreds: () => write(`${prefijo}creds`, creds)
   }
 }

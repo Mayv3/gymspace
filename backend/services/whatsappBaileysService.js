@@ -7,7 +7,8 @@ import { makeWASocket, DisconnectReason, makeCacheableSignalKeyStore, fetchLates
 import { Boom } from '@hapi/boom'
 import P from 'pino'
 import qrcode from 'qrcode-terminal'
-import { useSupabaseAuthState } from './whatsappSupabaseAuth.js'
+import QRCode from 'qrcode'
+import { useSupabaseAuthState, crearPrefijoSesionNuevo } from './whatsappSupabaseAuth.js'
 import supabase from '../db/supabase.js'
 
 /* =========================================================
@@ -53,6 +54,49 @@ let connectedAt = null
 let reintentos = 0
 let reconexionPendiente = null
 let alertaConflictoEnviada = false
+
+// Estado que ve el panel de conexión del frontend
+// iniciando: todavía no se llamó a iniciarWhatsapp | conectando | esperando_qr | conectado
+// desvinculado: se cerró la sesión desde el celular, hay que vincular de nuevo
+let estado = 'iniciando'
+let qrActual = null
+let qrGeneradoEn = null
+let ultimoMotivo = null
+
+export function estadoWhatsapp() {
+  return {
+    estado,
+    qr: estado === 'esperando_qr' ? qrActual : null,
+    qrGeneradoEn: estado === 'esperando_qr' ? qrGeneradoEn : null,
+    numero: estado === 'conectado' ? (sock?.user?.id?.split(':')[0]?.split('@')[0] ?? null) : null,
+    nombre: estado === 'conectado' ? (sock?.user?.name ?? null) : null,
+    conectadoDesde: connectedAt ? new Date(connectedAt).toISOString() : null,
+    ultimoMotivo
+  }
+}
+
+// Vincula un celular nuevo. Si la sesión actual sigue sirviendo no hace nada; si fue cerrada,
+// arranca una sesión nueva en filas aparte (la vieja queda guardada en Supabase).
+export async function vincularWhatsapp() {
+  if (estado === 'conectado') return estadoWhatsapp()
+  if (estado === 'esperando_qr' && qrActual) return estadoWhatsapp()
+  // Ya hay un intento de conexión en curso: no se lo corta
+  if (estado === 'conectando' && sock && !reconexionPendiente) return estadoWhatsapp()
+
+  if (estado === 'desvinculado') {
+    await crearPrefijoSesionNuevo()
+    console.log('🆕 Sesión de WhatsApp nueva para vincular desde el panel')
+  }
+
+  if (reconexionPendiente) {
+    clearTimeout(reconexionPendiente)
+    reconexionPendiente = null
+  }
+  reintentos = 0
+  estado = 'conectando'
+  await iniciarWhatsapp()
+  return estadoWhatsapp()
+}
 
 const NOMBRES_DESCONEXION = Object.fromEntries(
   Object.entries(DisconnectReason).filter(([, v]) => typeof v === 'number').map(([k, v]) => [v, k])
@@ -130,11 +174,23 @@ export async function iniciarWhatsapp() {
     if (socketActual !== sock) return
 
     if (qr) {
-      console.log('📲 Escaneá el QR con tu celular:')
+      console.log('📲 Escaneá el QR con tu celular (también está en el panel de Difusión):')
       qrcode.generate(qr, { small: true })
+      try {
+        qrActual = await QRCode.toDataURL(qr, { margin: 1, width: 320 })
+        qrGeneradoEn = new Date().toISOString()
+        estado = 'esperando_qr'
+      } catch (err) {
+        console.error('⚠️ No se pudo generar la imagen del QR:', err.message)
+      }
     }
 
+    if (connection === 'connecting' && estado !== 'esperando_qr') estado = 'conectando'
+
     if (connection === 'open') {
+      estado = 'conectado'
+      qrActual = null
+      ultimoMotivo = null
       connectedAt = Date.now()
       reintentos = 0
       alertaConflictoEnviada = false
@@ -154,13 +210,17 @@ export async function iniciarWhatsapp() {
       const detalle = lastDisconnect?.error?.message ?? 'sin detalle'
       const segundosConectado = connectedAt ? Math.round((Date.now() - connectedAt) / 1000) : 0
       connectedAt = null
+      ultimoMotivo = motivo
+      qrActual = null
+      estado = 'conectando'
 
       console.log(`⚠️ WhatsApp desconectado — código ${statusCode ?? '-'} (${motivo}): ${detalle}${segundosConectado ? ` | estuvo conectado ${segundosConectado}s` : ''}`)
 
       if (statusCode === DisconnectReason.loggedOut) {
         cerrarSocketAnterior()
-        console.log('🚪 Sesión cerrada — escaneá el QR de nuevo')
-        await alertarDesconexion('Sesión cerrada (logged out). Necesitás escanear el QR de nuevo.')
+        estado = 'desvinculado'
+        console.log('🚪 Sesión cerrada — vinculá de nuevo desde el panel de Difusión')
+        await alertarDesconexion('Sesión cerrada (logged out). Entrá al panel de Difusión y tocá "Vincular WhatsApp" para escanear el QR de nuevo.')
         return
       }
 

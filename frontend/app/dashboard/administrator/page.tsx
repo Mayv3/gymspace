@@ -38,6 +38,7 @@ import { ElClub } from "@/components/dashboard/recepcionist/elclub/ElClub"
 import axios from "axios"
 import EmailBroadcast from "@/components/dashboard/recepcionist/emailBroadcast/EmailBroadcast"
 import WhatsappBroadcast from "@/components/dashboard/recepcionist/whatsappBroadcast/WhatsappBroadcast"
+import WhatsappConexion from "@/components/dashboard/recepcionist/whatsappBroadcast/WhatsappConexion"
 import { useAdminNav } from "../administrator/context/AdminNavContext"
 
 import { TopAlumnosCoins } from "@/models/Rankings"
@@ -315,10 +316,12 @@ export default function AdministratorDashboard() {
 
         {selectedSection === "difusion" && (
           <div className="space-y-6">
+            <WhatsappConexion />
             <WhatsappBroadcast />
             <EmailBroadcast />
           </div>
         )}
+
 
       </div>
 

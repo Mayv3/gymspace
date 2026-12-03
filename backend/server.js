@@ -23,7 +23,7 @@ import rewindRoutes from './routes/rewind.routes.js';
 
 import { getAlumnosFromSheet } from './services/googleSheets.js';
 import { enviarRankingEmail, enviarRecordatoriosPorLotes } from './services/recordatorioEmail.js';
-import { iniciarWhatsapp, triggerRecordatorios, simularRecordatorios, simularError, difusionWhatsapp } from './services/whatsappBaileysService.js';
+import { iniciarWhatsapp, triggerRecordatorios, simularRecordatorios, simularError, difusionWhatsapp, estadoWhatsapp, vincularWhatsapp } from './services/whatsappBaileysService.js';
 
 dotenv.config();
 
@@ -116,6 +116,23 @@ app.post('/api/whatsapp/difusion', async (req, res) => {
     return res.status(200).json(resultado)
   } catch (err) {
     console.error('❌ Error en difusion whatsapp:', err.message)
+    return res.status(500).json({ error: err.message })
+  }
+});
+
+app.get('/api/whatsapp/estado', (req, res) => {
+  if (!whatsappHabilitado) return res.status(200).json({ estado: 'deshabilitado' })
+  return res.status(200).json(estadoWhatsapp())
+});
+
+app.post('/api/whatsapp/vincular', async (req, res) => {
+  if (!whatsappHabilitado) {
+    return res.status(400).json({ error: 'WhatsApp está deshabilitado en este servidor' })
+  }
+  try {
+    return res.status(200).json(await vincularWhatsapp())
+  } catch (err) {
+    console.error('❌ Error en vincular whatsapp:', err.message)
     return res.status(500).json({ error: err.message })
   }
 });

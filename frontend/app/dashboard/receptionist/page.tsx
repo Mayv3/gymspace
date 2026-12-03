@@ -32,6 +32,7 @@ import DebtsSection from "@/components/dashboard/recepcionist/deudas/Deudas"
 import { ElClub } from "@/components/dashboard/recepcionist/elclub/ElClub"
 import EmailBroadcast from "@/components/dashboard/recepcionist/emailBroadcast/EmailBroadcast"
 import WhatsappBroadcast from "@/components/dashboard/recepcionist/whatsappBroadcast/WhatsappBroadcast"
+import WhatsappConexion from "@/components/dashboard/recepcionist/whatsappBroadcast/WhatsappConexion"
 import SideBar from "@/components/ui/sidebar-custom"
 import { recepcionistTabs } from "../../../const/tabs"
 import CircularProgress from "@mui/material/CircularProgress"
@@ -274,10 +275,12 @@ export default function ReceptionistDashboard() {
 
         {selectedSection === "difusion" && (
           <div className="space-y-6">
+            <WhatsappConexion />
             <WhatsappBroadcast />
             <EmailBroadcast />
           </div>
         )}
+
       </div>
 
       <AddMemberDialog
