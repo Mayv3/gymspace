@@ -473,6 +473,32 @@ router.get("/activos-por-mes", async (req, res) => {
 
 router.get("/whatsapp-mensajes", async (req, res) => {
   try {
+    // ?fecha=YYYY-MM-DD → todos los mensajes de ese día (hora Argentina, UTC-3)
+    const fecha = String(req.query.fecha ?? "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      const desde = new Date(`${fecha}T00:00:00-03:00`);
+      if (isNaN(desde.getTime())) return res.status(400).json({ error: "Fecha inválida" });
+      const hasta = new Date(desde.getTime() + 24 * 60 * 60 * 1000);
+
+      const PAGE = 1000;
+      const todos = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('whatsapp_mensajes')
+          .select('id, nombre, telefono, plan, vencimiento, mensaje, enviado_at')
+          .gte('enviado_at', desde.toISOString())
+          .lt('enviado_at', hasta.toISOString())
+          .order('enviado_at', { ascending: false })
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        todos.push(...(data ?? []));
+        if (!data || data.length < PAGE) break;
+      }
+
+      res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120');
+      return res.json(todos);
+    }
+
     const limit = Math.min(Number(req.query.limit ?? 20), 100);
 
     const { data, error } = await supabase
