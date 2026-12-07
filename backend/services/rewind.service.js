@@ -58,12 +58,14 @@ export function calcularRachaDias(fechas) {
  * @param {{fecha:string, hora?:string}[]} p.asistencias   asistencias del alumno en el año
  * @param {string|null} p.primeraAsistencia               fecha de la primera asistencia histórica
  * @param {Record<string, number>} p.sesionesPorAlumno     sesiones del año de todos los alumnos (dni → cantidad)
+ * @param {Record<string, number[]>} [p.sesionesPorMesPorAlumno] sesiones de cada mes de todos los alumnos (dni → [12])
+ * @param {Date} [p.hoy]                                  para saber qué meses ya terminaron
  * @param {{nombre:string}[]} p.inscripciones             clases a las que se anotó en el año (ya con nombre)
  * @param {{puntos:number}[]} p.puntos                    movimientos de gymcoins del año
  * @param {{fecha_de_pago:string, tipo?:string, ultimo_plan?:string}[]} p.pagos
  * @param {string} p.dni
  */
-export function calcularRewind({ anio, dni, alumno, asistencias, primeraAsistencia, sesionesPorAlumno, inscripciones, puntos, pagos }) {
+export function calcularRewind({ anio, dni, alumno, asistencias, primeraAsistencia, sesionesPorAlumno, sesionesPorMesPorAlumno = {}, hoy = new Date(), inscripciones, puntos, pagos }) {
   // Una sola sesión por día: si el kiosco registró dos veces el mismo día cuenta una.
   const porDia = new Map();
   for (const a of asistencias) {
@@ -104,6 +106,24 @@ export function calcularRewind({ anio, dni, alumno, asistencias, primeraAsistenc
   const puesto = otros.filter(([d, n]) => String(d) !== String(dni) && n > total).length + 1;
   const percentil = totalAlumnos > 1 ? Math.round((superados / (totalAlumnos - 1)) * 100) : 100;
   const totalGym = otros.reduce((s, [, n]) => s + n, 0);
+  // Promedio del resto (sin contarse a sí mismo) y cuánto más (o menos) entrenó, en %.
+  const resto = otros.filter(([d]) => String(d) !== String(dni));
+  const promedioResto = resto.length ? resto.reduce((s, [, n]) => s + n, 0) / resto.length : 0;
+  const vsPromedio = promedioResto > 0 ? Math.round((total / promedioResto - 1) * 100) : null;
+
+  // Meses en los que quedó en el top 10 de alumnos por asistencias (empates comparten puesto).
+  // El mes en curso no cuenta hasta que termine: con pocos días el ranking no dice nada.
+  const mesesCerrados = anio < hoy.getFullYear() ? 12 : anio > hoy.getFullYear() ? 0 : hoy.getMonth();
+  const mesesTop10 = [];
+  for (let m = 0; m < mesesCerrados; m++) {
+    const propias = porMes[m];
+    if (!propias) continue;
+    let arriba = 0;
+    for (const [d, meses] of Object.entries(sesionesPorMesPorAlumno)) {
+      if (String(d) !== String(dni) && (meses?.[m] ?? 0) > propias) arriba++;
+    }
+    if (arriba < 10) mesesTop10.push({ mes: m, nombre: MESES[m], puesto: arriba + 1 });
+  }
 
   // Clases (El Club): ranking por nombre de clase. Las inscripciones a clases que ya no existen
   // (sin nombre) suman al total pero no entran al ranking.
@@ -153,7 +173,12 @@ export function calcularRewind({ anio, dni, alumno, asistencias, primeraAsistenc
     porFranja,
     rachaSemanas: calcularRachaSemanas(fechas),
     rachaDias: calcularRachaDias(fechas),
-    comparacion: { percentil, puesto, totalAlumnos, totalSesionesGym: totalGym },
+    comparacion: {
+      percentil, puesto, totalAlumnos, totalSesionesGym: totalGym,
+      promedioGym: Math.round(promedioResto * 10) / 10,
+      vsPromedio,
+    },
+    top10Mensual: { veces: mesesTop10.length, meses: mesesTop10 },
     clases: { total: inscripciones.length, top: clases.slice(0, 3) },
     gymcoins,
     planes,

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react"
 import { motion, useReducedMotion } from "framer-motion"
 import { Play, RotateCcw } from "lucide-react"
-import axios from "axios"
+import { cargarRewind } from "./cargarRewind"
 import RewindStories from "./RewindVisor"
 import { condensada } from "./fuentes"
 import { Rewind, formatNumero, mesCorto, rewindHabilitado } from "@/lib/rewind"
@@ -26,17 +26,16 @@ export default function RewindBanner({ dni }: { dni: string }) {
   useEffect(() => {
     if (!habilitado) return
     let cancelado = false
-    axios
-      .get<Rewind>(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/rewind/${encodeURIComponent(dni)}`, { params: { anio } })
-      .then(res => { if (!cancelado) setDatos(res.data) })
+    cargarRewind(dni, anio)
+      .then(d => { if (!cancelado) setDatos(d) })
       .catch(() => {})
     return () => { cancelado = true }
   }, [dni, anio, habilitado])
 
-  if (!habilitado) return null
-
   const total = datos?.totalSesiones ?? 0
   const conDatos = Boolean(datos && total > 0)
+  // Solo aparece si el alumno tiene rewind (al menos una sesión en el año).
+  if (!habilitado || !conDatos) return null
   const max = Math.max(1, ...(datos?.porMes ?? [1]))
 
   return (

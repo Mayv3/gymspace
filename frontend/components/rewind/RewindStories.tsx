@@ -7,7 +7,7 @@ import { createPortal } from "react-dom"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { Chakra_Petch } from "next/font/google"
 import { X, Share2, Loader2, ChevronLeft, ChevronRight, Sunrise, Sun, Sunset, Moon } from "lucide-react"
-import axios from "axios"
+import { cargarRewind } from "./cargarRewind"
 import {
   Rewind, SlideId, slidesDe, primerNombre, formatNumero, mesCorto, fechaMesAnio, fechaDiaMes,
   textoAntiguedad, fraseComparacion, fraseSesiones,
@@ -470,9 +470,8 @@ export default function RewindStories({ dni, anio, open, onClose }: Props) {
     setDatos(null)
     setError(null)
     setIndice(0)
-    axios
-      .get<Rewind>(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/rewind/${encodeURIComponent(dni)}`, { params: anio ? { anio } : {} })
-      .then(res => { if (!cancelado) setDatos(res.data) })
+    cargarRewind(dni, anio)
+      .then(d => { if (!cancelado) setDatos(d) })
       .catch(err => {
         if (cancelado) return
         setError(err?.response?.status === 404 ? "No encontramos a este alumno." : "No pudimos cargar el Rewind. Probá de nuevo en un rato.")

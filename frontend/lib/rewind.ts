@@ -17,7 +17,12 @@ export type Rewind = {
   porFranja: Record<string, number>
   rachaSemanas: number
   rachaDias: number
-  comparacion: { percentil: number; puesto: number; totalAlumnos: number; totalSesionesGym: number }
+  comparacion: {
+    percentil: number; puesto: number; totalAlumnos: number; totalSesionesGym: number
+    promedioGym?: number
+    vsPromedio?: number | null // % más (o menos) que el promedio del resto
+  }
+  top10Mensual?: { veces: number; meses: { mes: number; nombre: string; puesto: number }[] }
   clases: { total: number; top: { nombre: string; veces: number }[] }
   gymcoins: number
   planes: string[]
@@ -104,6 +109,25 @@ export function fraseSesiones(total: number) {
 }
 
 export const horaTexto = (h: number) => `${String(h).padStart(2, '0')}:00`
+
+// Franja horaria de una hora de entrada (mismos cortes que el backend).
+export function franjaDeHora(h: number) {
+  if (h < 10) return 'Madrugador'
+  if (h < 14) return 'Mediodía'
+  if (h < 19) return 'De la tarde'
+  return 'Nocturno'
+}
+
+// Frase de comparación con el resto para la imagen final: contra el promedio si lo supera,
+// si no, el percentil (que siempre suena a logro).
+export function comparacionCorta(r: Rewind): { titulo: string; valor: string } {
+  const vs = r.comparacion.vsPromedio
+  if (vs != null && vs > 0) return { titulo: 'Vs. el promedio del gym', valor: `+${formatNumero(vs)}%` }
+  return { titulo: 'Entrenaste más que el', valor: `${r.comparacion.percentil}% del gym` }
+}
+
+// '5 veces' / '1 vez' en el top 10 del mes.
+export const textoTop10 = (veces: number) => `${veces} ${veces === 1 ? 'vez' : 'veces'}`
 
 // Visible para los alumnos desde NEXT_PUBLIC_REWIND_DESDE (YYYY-MM-DD). Sin la variable, siempre visible.
 export function rewindHabilitado(desde: string | undefined, hoy = new Date()) {

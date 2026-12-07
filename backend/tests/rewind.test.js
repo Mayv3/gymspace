@@ -83,3 +83,34 @@ test('sin asistencias en el año devuelve ceros sin romper', () => {
   assert.equal(r.franja, null);
   assert.equal(r.promedioSemanal, 0);
 });
+
+test('diferencia contra el promedio del resto y meses en el top 10', () => {
+  // 111 entrena 4 días en enero y 1 en febrero (5 en el año).
+  const asistencias = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-02-02'].map(fecha => ({ fecha }));
+  // Once alumnos más: en enero todos tienen 2 (111 queda 1°); en febrero diez tienen 3 (111 queda 11°).
+  const sesionesPorAlumno = { 111: 5 };
+  const sesionesPorMesPorAlumno = { 111: [4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+  for (let i = 0; i < 11; i++) {
+    const feb = i < 10 ? 3 : 0;
+    sesionesPorAlumno[200 + i] = 2 + feb;
+    sesionesPorMesPorAlumno[200 + i] = [2, feb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  }
+  const r = calcularRewind({ ...base, asistencias, sesionesPorAlumno, sesionesPorMesPorAlumno, hoy: new Date(2027, 0, 2) });
+  // Promedio del resto: (10*5 + 2) / 11 = 4.727… → 5 es un 6% más.
+  assert.equal(r.comparacion.promedioGym, 4.7);
+  assert.equal(r.comparacion.vsPromedio, 6);
+  assert.equal(r.top10Mensual.veces, 1);
+  assert.deepEqual(r.top10Mensual.meses, [{ mes: 0, nombre: 'Enero', puesto: 1 }]);
+});
+
+test('sin ranking mensual no inventa meses en el top 10', () => {
+  const r = calcularRewind({ ...base, asistencias: [{ fecha: '2026-01-05' }], sesionesPorAlumno: { 111: 1 }, hoy: new Date(2026, 5, 1) });
+  assert.equal(r.top10Mensual.veces, 1); // solo él entrenó: queda 1°
+  assert.equal(r.comparacion.vsPromedio, null); // no hay resto con quien comparar
+});
+
+test('el mes en curso no cuenta para el top 10', () => {
+  const asistencias = [{ fecha: '2026-11-03' }, { fecha: '2026-12-01' }];
+  const r = calcularRewind({ ...base, asistencias, sesionesPorAlumno: { 111: 2 }, hoy: new Date(2026, 11, 2) });
+  assert.deepEqual(r.top10Mensual.meses.map(m => m.nombre), ['Noviembre']);
+});

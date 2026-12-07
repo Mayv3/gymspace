@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Edit, Trash, PlusCircle, CoinsIcon, MoreVertical, X, RotateCcw } from "lucide-react"
 import RewindStories from "@/components/rewind/RewindVisor"
+import { cargarRewindsDisponibles } from "@/components/rewind/cargarRewind"
 
 import { AddMemberDialog } from "@/components/dashboard/recepcionist/members/add-member-dialog"
 import { EditMemberDialog } from "@/components/dashboard/recepcionist/members/edit-member-dialog"
@@ -45,6 +46,15 @@ export function MembersStatsTab({ onMemberAdded, topAlumnos }: MembersStatsTabPr
   const [nombreHistorial, setNombreHistorial] = useState<string>("")
   // Rewind del año del alumno (solo el administrador tiene acceso).
   const [dniRewind, setDniRewind] = useState<string | null>(null)
+  // Solo los alumnos con rewind (al menos una sesión en el año) muestran "Ver Rewind".
+  const [conRewind, setConRewind] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    let cancelado = false
+    cargarRewindsDisponibles()
+      .then(dnis => { if (!cancelado) setConRewind(dnis) })
+      .catch(() => {})
+    return () => { cancelado = true }
+  }, [])
 
   const [selectedAlumno, setSelectedAlumno] = useState<Alumno | null>(null)
   const [openAdd, setOpenAdd] = useState(false)
@@ -285,13 +295,15 @@ export function MembersStatsTab({ onMemberAdded, topAlumnos }: MembersStatsTabPr
                           <CoinsIcon className="w-4 h-4 mr-2 text-amber-500" />
                           GymCoins
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="cursor-pointer rounded-lg font-medium"
-                          onClick={() => setDniRewind(String(a.DNI))}
-                        >
-                          <RotateCcw className="w-4 h-4 mr-2 text-brand-500" />
-                          Ver Rewind
-                        </DropdownMenuItem>
+                        {conRewind.has(String(a.DNI)) && (
+                          <DropdownMenuItem
+                            className="cursor-pointer rounded-lg font-medium"
+                            onClick={() => setDniRewind(String(a.DNI))}
+                          >
+                            <RotateCcw className="w-4 h-4 mr-2 text-brand-500" />
+                            Ver Rewind
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           className="cursor-pointer rounded-lg font-medium text-red-500 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950"
                           onClick={() => { setSelectedAlumno(a); setOpenDelete(true) }}
@@ -383,15 +395,17 @@ export function MembersStatsTab({ onMemberAdded, topAlumnos }: MembersStatsTabPr
                 >
                   <CoinsIcon className="h-4 w-4 text-yellow-500" />
                 </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Ver Rewind"
-                  className="shrink-0 rounded-xl bg-brand-50 hover:bg-brand-100 dark:bg-brand-900/30"
-                  onClick={() => setDniRewind(String(a.DNI))}
-                >
-                  <RotateCcw className="h-4 w-4 text-brand-500" />
-                </Button>
+                {conRewind.has(String(a.DNI)) && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Ver Rewind"
+                    className="shrink-0 rounded-xl bg-brand-50 hover:bg-brand-100 dark:bg-brand-900/30"
+                    onClick={() => setDniRewind(String(a.DNI))}
+                  >
+                    <RotateCcw className="h-4 w-4 text-brand-500" />
+                  </Button>
+                )}
               </div>
             </Card>
           ))}

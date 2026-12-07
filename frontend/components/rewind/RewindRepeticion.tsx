@@ -11,8 +11,19 @@ import {
   textoAntiguedad, fraseComparacion, fraseSesiones,
 } from "@/lib/rewind"
 import { useRewindStories } from "./useRewindStories"
-import { compartirRewindRepeticion } from "./shareImageRepeticion"
+import { compartirRewindRepeticion, filasEstadisticas, INSTAGRAM, DORADO_REWIND } from "./shareImageRepeticion"
 import { condensada } from "./fuentes"
+
+// Ícono de Instagram igual al de la imagen para compartir.
+function IconoInstagram() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+      <rect x="2" y="2" width="20" height="20" rx="6" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="18" cy="6" r="1.3" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
 
 const FC = condensada.className
 
@@ -461,27 +472,61 @@ function contenido(id: SlideId, r: Rewind, onCompartir: () => void, compartiendo
       }
 
     case "resumen":
+      // Misma composición que la imagen para compartir (shareImageRepeticion.ts), más el botón.
       return {
         grafico: (
-          <div className="flex flex-col gap-4">
-            <Rotulo>Estadísticas finales</Rotulo>
-            <motion.p
-              initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: ENTRA + 0.1, ease: EASE }}
-              className={`${FC} text-[16cqw] font-extrabold uppercase leading-[0.85] text-white`}
+          <div className="flex flex-col items-stretch gap-3 text-center">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: ENTRA, ease: EASE }}
             >
-              {nombre || "Tu año"}
-            </motion.p>
-            <Tabla
-              delay={ENTRA + 0.25}
-              filas={[
-                ["Entrenamientos", formatNumero(r.totalSesiones)],
-                ["Mejor mes", r.mejorMes?.nombre ?? "—"],
-                ["Racha", `${r.rachaSemanas} semanas`],
-                ["Horario", r.franja?.nombre ?? "—"],
-                ["Día favorito", r.diaFavorito?.nombre ?? "—"],
-                ["Más que el", `${r.comparacion.percentil}% del gym`],
-              ]}
-            />
+              <p className={`${FC} py-1.5 text-[6.5cqw] font-bold uppercase leading-tight tracking-wide text-white`} style={{ background: BLOQUE }}>
+                Gymspace Rewind <span className="text-brand-400">{String(r.anio).slice(-2)}</span>
+              </p>
+              <p className={`${FC} truncate px-3 py-1 text-[8.5cqw] font-extrabold uppercase leading-tight text-black`} style={{ background: NARANJA }}>
+                {nombreCompleto || nombre || "Tu año"}
+              </p>
+              <p className="px-3 py-2 text-sm font-semibold text-white" style={{ background: BLOQUE }}>
+                {r.miembroDesde ? `Socio de Gymspace desde ${fechaMesAnio(r.miembroDesde)}` : "Socio de Gymspace"}
+              </p>
+            </motion.div>
+            <div>
+              <motion.p
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: ENTRA + 0.15 }}
+                className={`${FC} text-[6cqw] font-bold uppercase leading-none tracking-wide`}
+                style={{ color: DORADO_REWIND }}
+              >
+                Entrenamientos
+              </motion.p>
+              <Cifra valor={r.totalSesiones} max={24} delay={ENTRA + 0.2} />
+            </div>
+            <div className="w-full text-left">
+              {filasEstadisticas(r).map(([t, d, v], i) => (
+                <motion.div
+                  key={t}
+                  initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.45, delay: ENTRA + 0.35 + i * 0.07, ease: EASE }}
+                  className="flex items-center justify-between gap-3 px-3 py-1.5"
+                  style={{ background: i % 2 ? "transparent" : "rgba(255,255,255,0.05)" }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-white/85">{t}</span>
+                    {d && <span className="block truncate text-xs font-semibold text-white/55">{d}</span>}
+                  </span>
+                  <span className={`${FC} shrink-0 text-2xl font-bold uppercase tabular-nums text-white`}>{v}</span>
+                </motion.div>
+              ))}
+            </div>
+            <motion.div
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: ENTRA + 0.7 }}
+              className="flex flex-col items-center gap-3"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/Gymspace-logo-png.png" alt="" className="h-[11cqw] w-auto select-none" draggable={false} />
+              <p className="flex w-full items-center justify-center gap-2 py-2 text-lg font-bold text-black" style={{ background: NARANJA }}>
+                <IconoInstagram />
+                {INSTAGRAM}
+              </p>
+            </motion.div>
             <motion.button
               initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: ENTRA + 0.8, ease: EASE }}
@@ -489,11 +534,10 @@ function contenido(id: SlideId, r: Rewind, onCompartir: () => void, compartiendo
               onPointerUp={e => e.stopPropagation()}
               onClick={onCompartir}
               disabled={compartiendo}
-              className={`${FC} mt-1 flex w-full items-center justify-center gap-2 py-3.5 text-2xl font-extrabold uppercase text-black transition hover:brightness-110 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white disabled:opacity-70`}
-              style={{ background: NARANJA }}
+              className={`${FC} flex w-full items-center justify-center gap-2 bg-white py-3 text-2xl font-extrabold uppercase text-black transition hover:bg-white/90 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white disabled:opacity-70`}
             >
               {compartiendo ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Share2 className="h-5 w-5" aria-hidden />}
-              Compartir la repetición
+              Compartir
             </motion.button>
           </div>
         ),

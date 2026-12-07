@@ -2,7 +2,7 @@
 
 // Lógica común de las historias del Rewind: carga de datos, avance automático, gestos y teclado.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import axios from "axios"
+import { cargarRewind } from "./cargarRewind"
 import { Rewind, slidesDe } from "@/lib/rewind"
 
 export const DURACION_MS = 7000
@@ -21,9 +21,8 @@ export function useRewindStories({ dni, anio, open, onClose }: { dni: string; an
     setDatos(null)
     setError(null)
     setIndice(0)
-    axios
-      .get<Rewind>(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/rewind/${encodeURIComponent(dni)}`, { params: anio ? { anio } : {} })
-      .then(res => { if (!cancelado) setDatos(res.data) })
+    cargarRewind(dni, anio)
+      .then(d => { if (!cancelado) setDatos(d) })
       .catch(err => {
         if (cancelado) return
         setError(err?.response?.status === 404 ? "No encontramos a este alumno." : "No pudimos cargar el Rewind. Probá de nuevo en un rato.")

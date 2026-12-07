@@ -29,6 +29,7 @@ import {
 import { Trophy, CalendarDays, Dumbbell, Coins, Receipt, ChevronDown, ChevronRight, Loader2 } from "lucide-react"
 import { Placa, Chip as ChipTV, Barra, Cifra, FC, NARANJA, ROJO, EASE, TV } from "@/components/dashboard/member/transmision"
 import { primerNombre } from "@/lib/rewind"
+import RewindBanner from "@/components/rewind/RewindBanner"
 import { TopAlumnosCoins } from "@/models/Rankings"
 import { Member, Clase, Pago } from "@/models/Members"
 import utc from "dayjs/plugin/utc"
@@ -519,6 +520,9 @@ export default function MemberDashboard() {
               {new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })}
             </p>
           </motion.header>
+
+          {/* Rewind del año: solo aparece si el alumno entrenó al menos una vez en el año */}
+          <RewindBanner dni={String(contextUser?.dni ?? "")} />
 
           {/* Estadísticas */}
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
