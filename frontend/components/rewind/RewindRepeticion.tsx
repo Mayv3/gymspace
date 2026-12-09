@@ -388,6 +388,56 @@ function contenido(id: SlideId, r: Rewind, onCompartir: () => void, compartiendo
         zocalo: { titulo: `Más que el ${r.comparacion.percentil}% del gym`, bajada: `${fraseComparacion(r.comparacion.percentil)}.` },
       }
 
+    case "top": {
+      const t = r.topAnual!
+      const esClases = t.tipo === "clases"
+      const unidad = esClases ? "Clases" : "Días"
+      const estoy = t.items.some(i => i.vos)
+      // Si no entró al top, su fila va abajo, separada (en gimnasio con su puesto real).
+      const miCantidad = esClases ? r.clases.total : r.totalSesiones
+      return {
+        grafico: (
+          <div className="flex flex-col gap-3">
+            <Rotulo>{esClases ? "Top 10 de El Club" : "Top 10 del gym"}</Rotulo>
+            <div className="w-full">
+              <div className={`${FC} flex gap-3 border-b border-white/15 px-3 pb-1 text-xs font-bold uppercase tracking-wider text-white/50`}>
+                <span className="w-6">Pos</span><span className="flex-1">Alumno</span><span>{unidad}</span>
+              </div>
+              {t.items.map((it, i) => (
+                <motion.div
+                  key={`${it.puesto}-${i}`}
+                  initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.4, delay: ENTRA + 0.3 + i * 0.07, ease: EASE }}
+                  className="flex items-center gap-3 px-3 py-1.5"
+                  style={{ background: it.vos ? NARANJA : i % 2 ? "transparent" : "rgba(255,255,255,0.045)" }}
+                >
+                  <span className={`${FC} w-6 text-xl font-extrabold tabular-nums ${it.vos ? "text-black" : it.puesto <= 3 ? "text-brand-400" : "text-white/60"}`}>{it.puesto}</span>
+                  <span className={`${FC} min-w-0 flex-1 truncate text-lg font-bold uppercase ${it.vos ? "text-black" : "text-white"}`}>
+                    {it.vos ? `${it.nombre || nombre} (vos)` : it.nombre || "Alumno"}
+                  </span>
+                  <span className={`${FC} text-xl font-bold tabular-nums ${it.vos ? "text-black" : "text-white"}`}>{formatNumero(it.cantidad)}</span>
+                </motion.div>
+              ))}
+              {!estoy && (
+                <motion.div
+                  initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.4, delay: ENTRA + 0.3 + t.items.length * 0.07, ease: EASE }}
+                  className="mt-2 flex items-center gap-3 border-t border-dashed border-white/25 px-3 pt-2.5"
+                >
+                  <span className={`${FC} w-6 text-xl font-extrabold tabular-nums text-brand-400`}>{esClases ? "·" : r.comparacion.puesto}</span>
+                  <span className={`${FC} min-w-0 flex-1 truncate text-lg font-bold uppercase text-brand-400`}>Vos</span>
+                  <span className={`${FC} text-xl font-bold tabular-nums text-brand-400`}>{formatNumero(miCantidad)}</span>
+                </motion.div>
+              )}
+            </div>
+          </div>
+        ),
+        zocalo: estoy
+          ? { titulo: "Estás en el top 10", bajada: esClases ? "De los que más fueron a El Club en todo el año." : "De los que más vinieron al gym en todo el año." }
+          : { titulo: "Los que más vinieron", bajada: `El ${r.anio + 1} te espera en esta tabla.` },
+      }
+    }
+
     case "clases":
       return {
         grafico: (

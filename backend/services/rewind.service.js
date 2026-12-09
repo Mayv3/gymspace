@@ -185,3 +185,86 @@ export function calcularRewind({ anio, dni, alumno, asistencias, primeraAsistenc
     miembroDesde,
   };
 }
+
+// ── Top del año ───────────────────────────────────────────────────────────────────────────────
+// Ranking de alumnos por una cantidad (sesiones de gimnasio o clases). Ranking de competencia:
+// los empates comparten puesto y el siguiente salta (1, 2, 2, 4). Entran todos los que quedan
+// dentro de los primeros `n` puestos, así que con empates en el corte la lista puede tener más de `n`.
+function rankear(items, n) {
+  const ordenados = items
+    .filter(i => i.cantidad > 0)
+    .sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, 'es'));
+  const top = [];
+  for (let i = 0; i < ordenados.length; i++) {
+    const puesto = i > 0 && ordenados[i].cantidad === ordenados[i - 1].cantidad ? top[i - 1].puesto : i + 1;
+    if (puesto > n) break;
+    top.push({ ...ordenados[i], puesto });
+  }
+  return top;
+}
+
+// Top mixto: mitad de cada ranking, alternando (gym, clases, gym, ...). Si alguien ya entró por
+// un lado, se toma el siguiente de esa lista. Si una lista se queda sin gente, completa la otra.
+function mezclar(gimnasio, clases, n) {
+  const elegidos = [];
+  const usados = new Set();
+  const listas = [gimnasio.map(i => ({ ...i, origen: 'gimnasio' })), clases.map(i => ({ ...i, origen: 'clases' }))];
+  const pos = [0, 0];
+  const cuota = [Math.ceil(n / 2), Math.floor(n / 2)];
+  const tomar = (k) => {
+    while (pos[k] < listas[k].length) {
+      const item = listas[k][pos[k]++];
+      if (!usados.has(item.dni)) { usados.add(item.dni); elegidos.push(item); return true; }
+    }
+    return false;
+  };
+  const agotada = [false, false];
+  for (let turno = 0; elegidos.length < n && !(agotada[0] && agotada[1]); turno++) {
+    const k = turno % 2;
+    if (agotada[k] || cuota[k] === 0) continue;
+    if (tomar(k)) cuota[k]--;
+    else { agotada[k] = true; cuota[1 - k] += cuota[k]; cuota[k] = 0; } // le pasa sus lugares a la otra
+    if (cuota[0] === 0 && cuota[1] === 0) break;
+  }
+  return elegidos;
+}
+
+/**
+ * Top de asistencias del año a partir de los rewinds ya calculados.
+ * @param {Record<string, any>} rewinds  dni → rewind (como los guarda la tabla `rewinds`)
+ * @param {number} n                     cuántos puestos (10 por defecto)
+ * @returns {{ gimnasio: object[], clases: object[], mixto: object[] }}
+ *   gimnasio: días con asistencia al gym; clases: inscripciones a clases de El Club;
+ *   mixto: mitad y mitad, sin repetir personas.
+ */
+export function calcularTop(rewinds, n = 10) {
+  const filas = Object.entries(rewinds ?? {})
+    .filter(([, r]) => r)
+    .map(([dni, r]) => ({ dni: String(dni), nombre: String(r.nombre ?? '').trim(), sesiones: r.totalSesiones ?? 0, clases: r.clases?.total ?? 0 }));
+  const gimnasio = rankear(filas.map(f => ({ dni: f.dni, nombre: f.nombre, cantidad: f.sesiones })), n);
+  const clases = rankear(filas.map(f => ({ dni: f.dni, nombre: f.nombre, cantidad: f.clases })), n);
+  return { gimnasio, clases, mixto: mezclar(gimnasio, clases, n) };
+}
+
+// 'juan carlos PEREZ' → 'Juan Carlos Perez': el nombre completo, con mayúscula inicial en cada palabra.
+// El top que ven los alumnos lleva nombre y apellido, pero nunca los DNIs de los demás.
+export function nombreTop(nombre) {
+  return String(nombre ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+    .map(p => p[0].toUpperCase() + p.slice(1)).join(' ');
+}
+
+/**
+ * Top del año para mostrarle a un alumno en su Rewind: el ranking de su actividad principal
+ * (clases si fue más a clases que al gimnasio), con nombre y apellido y sin DNIs. `vos` marca su fila.
+ * @returns {{ tipo: 'gimnasio'|'clases', items: {nombre:string, cantidad:number, puesto:number, vos:boolean}[] } | null}
+ */
+export function topParaAlumno(top, dni, rewind) {
+  if (!top || !rewind) return null;
+  const tipo = (rewind.clases?.total ?? 0) > (rewind.totalSesiones ?? 0) ? 'clases' : 'gimnasio';
+  const lista = top[tipo] ?? [];
+  if (!lista.length) return null;
+  return {
+    tipo,
+    items: lista.map(i => ({ nombre: nombreTop(i.nombre), cantidad: i.cantidad, puesto: i.puesto, vos: String(i.dni) === String(dni) })),
+  };
+}

@@ -65,7 +65,7 @@ function desde(tabla) {
 }
 mock.module('../db/supabase.js', { defaultExport: { from: desde } });
 
-const { calcularTodos, generarRewinds, obtenerRewind, dnisConRewind, limpiarCacheRewind, getRewind } = await import('../controllers/rewind.controller.js');
+const { calcularTodos, generarRewinds, obtenerRewind, dnisConRewind, limpiarCacheRewind, getRewind, getRewindTop } = await import('../controllers/rewind.controller.js');
 
 beforeEach(() => { consultas = 0; escrituras = 0; tablas.rewinds = []; limpiarCacheRewind(); });
 
@@ -139,6 +139,7 @@ test('GET /api/rewind/:dni: 200 desde la base y 404 (recordado) para un dni desc
   await getRewind({ params: { dni: '111' }, query: { anio: '2026' } }, r1);
   assert.equal(r1.statusCode, 200);
   assert.equal(r1.body.nombre, 'ana perez');
+  assert.deepEqual(r1.body.topAnual.items.map(i => [i.nombre, i.vos]), [['Ana Perez', true], ['Beto', false]]);
   const r2 = res();
   await getRewind({ params: { dni: '999' }, query: { anio: '2026' } }, r2);
   assert.equal(r2.statusCode, 404);
@@ -168,4 +169,29 @@ test('disponibles: al generar el año queda armada la lista sin otra consulta', 
   } finally {
     tablas.alumnos.pop();
   }
+});
+
+test('GET /api/rewind/top: arma el top desde la tabla rewinds y valida n', async () => {
+  const res = () => ({
+    statusCode: 200, body: undefined, headers: {},
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+    set(k, v) { this.headers[k] = v; return this; },
+  });
+  const r = res();
+  await getRewindTop({ query: { anio: '2026' } }, r); // el año nunca se generó: lo genera primero
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.n, 10);
+  assert.deepEqual(r.body.gimnasio.map(i => [i.dni, i.cantidad, i.puesto]), [['111', 2, 1], ['222', 1, 2]]);
+  assert.deepEqual(r.body.clases.map(i => [i.dni, i.cantidad]), [['222', 1]]);
+  assert.ok(!r.body.gimnasio.some(i => i.dni === '333')); // borrado: no aparece
+  const antes = consultas;
+  await getRewindTop({ query: { anio: '2026' } }, res());
+  assert.equal(consultas, antes); // segunda vez, de memoria
+  const r2 = res();
+  await getRewindTop({ query: { anio: '2026', n: '1' } }, r2);
+  assert.deepEqual(r2.body.gimnasio.map(i => i.dni), ['111']);
+  const r3 = res();
+  await getRewindTop({ query: { anio: '1999' } }, r3);
+  assert.equal(r3.statusCode, 400);
 });

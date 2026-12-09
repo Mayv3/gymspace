@@ -1,7 +1,7 @@
 // Rewind anual: cálculos puros de services/rewind.service.js (sin base de datos).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calcularRewind, calcularRachaSemanas, calcularRachaDias } from '../services/rewind.service.js';
+import { calcularRewind, calcularRachaSemanas, calcularRachaDias, calcularTop, topParaAlumno } from '../services/rewind.service.js';
 
 const base = {
   anio: 2026,
@@ -113,4 +113,46 @@ test('el mes en curso no cuenta para el top 10', () => {
   const asistencias = [{ fecha: '2026-11-03' }, { fecha: '2026-12-01' }];
   const r = calcularRewind({ ...base, asistencias, sesionesPorAlumno: { 111: 2 }, hoy: new Date(2026, 11, 2) });
   assert.deepEqual(r.top10Mensual.meses.map(m => m.nombre), ['Noviembre']);
+});
+
+const rw = (nombre, totalSesiones, clases = 0) => ({ nombre, totalSesiones, clases: { total: clases, top: [] } });
+
+test('top del año: ordena, comparte puesto en empates y deja afuera a los que tienen cero', () => {
+  const top = calcularTop({
+    1: rw('Ana', 50, 3), 2: rw('Beto', 80), 3: rw('Caro', 50, 9), 4: rw('Dani', 10, 9), 5: rw('Eli', 0, 0),
+  }, 3);
+  assert.deepEqual(top.gimnasio.map(i => [i.nombre, i.cantidad, i.puesto]), [['Beto', 80, 1], ['Ana', 50, 2], ['Caro', 50, 2]]);
+  // Empate en el corte: Caro y Dani comparten el 1.º, Ana queda 3.ª; Beto (0 clases) no entra.
+  assert.deepEqual(top.clases.map(i => [i.nombre, i.cantidad, i.puesto]), [['Caro', 9, 1], ['Dani', 9, 1], ['Ana', 3, 3]]);
+});
+
+test('top del año: con empate en el último puesto entran todos los empatados', () => {
+  const top = calcularTop({ 1: rw('A', 9), 2: rw('B', 5), 3: rw('C', 5), 4: rw('D', 1) }, 2);
+  assert.deepEqual(top.gimnasio.map(i => i.nombre), ['A', 'B', 'C']);
+});
+
+test('top mixto: mitad y mitad sin repetir personas, y completa si una lista no alcanza', () => {
+  const top = calcularTop({
+    1: rw('Ana', 90, 20), 2: rw('Beto', 80), 3: rw('Caro', 70), 4: rw('Dani', 5, 15), 5: rw('Eli', 4),
+  }, 4);
+  // Ana encabeza las dos listas: entra una sola vez (por gimnasio) y clases sigue con Dani.
+  // Clases no tiene más gente, así que el último lugar lo completa gimnasio.
+  assert.deepEqual(top.mixto.map(i => [i.nombre, i.origen]), [['Ana', 'gimnasio'], ['Dani', 'clases'], ['Beto', 'gimnasio'], ['Caro', 'gimnasio']]);
+  assert.deepEqual(calcularTop({}, 10), { gimnasio: [], clases: [], mixto: [] });
+});
+
+test('top para el alumno: nombre y apellido completos, sin DNIs, marca su fila y elige su actividad principal', () => {
+  const top = calcularTop({ 1: rw('juan carlos PEREZ', 90, 2), 2: rw('Luz', 50, 70), 3: rw('', 10, 0) }, 10);
+  const gym = topParaAlumno(top, '1', rw('juan', 90, 2));
+  assert.equal(gym.tipo, 'gimnasio');
+  assert.deepEqual(gym.items, [
+    { nombre: 'Juan Carlos Perez', cantidad: 90, puesto: 1, vos: true },
+    { nombre: 'Luz', cantidad: 50, puesto: 2, vos: false },
+    { nombre: '', cantidad: 10, puesto: 3, vos: false },
+  ]);
+  assert.ok(gym.items.every(i => !('dni' in i)));
+  const clases = topParaAlumno(top, '2', rw('Luz', 50, 70));
+  assert.equal(clases.tipo, 'clases');
+  assert.deepEqual(clases.items.map(i => [i.nombre, i.vos]), [['Luz', true], ['Juan Carlos Perez', false]]);
+  assert.equal(topParaAlumno({ gimnasio: [], clases: [], mixto: [] }, '1', rw('x', 1)), null);
 });

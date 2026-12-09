@@ -14,6 +14,7 @@ import {
 import { Edit, Trash, PlusCircle, CoinsIcon, MoreVertical, X, RotateCcw } from "lucide-react"
 import RewindStories from "@/components/rewind/RewindVisor"
 import { cargarRewindsDisponibles } from "@/components/rewind/cargarRewind"
+import TopDelAnio from "@/components/dashboard/recepcionist/rewind/TopDelAnio"
 
 import { AddMemberDialog } from "@/components/dashboard/recepcionist/members/add-member-dialog"
 import { EditMemberDialog } from "@/components/dashboard/recepcionist/members/edit-member-dialog"
@@ -141,6 +142,10 @@ export function MembersStatsTab({ onMemberAdded, topAlumnos }: MembersStatsTabPr
   }, [sexo, edadMin, edadMax, profe, plan, nombre])
 
   return (
+    <div className="space-y-6">
+    {/* Los que más vinieron en el año (gimnasio, clases y mixto), para publicar. */}
+    <TopDelAnio anio={new Date().getFullYear()} onVerRewind={setDniRewind} />
+
     <Card className="rounded-2xl border-border/60 shadow-soft overflow-hidden">
       <CardHeader className="bg-brand-50 dark:bg-zinc-900 rounded-t-2xl mb-4 border-b border-border/60">
         <CardTitle className="pb-3 font-bold">Estadísticas de Alumnos</CardTitle>
@@ -487,5 +492,6 @@ export function MembersStatsTab({ onMemberAdded, topAlumnos }: MembersStatsTabPr
         </>
       )}
     </Card>
+    </div>
   )
 }

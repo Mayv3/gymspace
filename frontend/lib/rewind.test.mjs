@@ -43,3 +43,14 @@ test('habilitación por fecha', () => {
   assert.equal(rewindHabilitado('2026-12-15', new Date(2026, 11, 1)), false)
   assert.equal(rewindHabilitado('2026-12-15', new Date(2026, 11, 15)), true)
 })
+
+test('slidesDe: la tarjeta del top va después de la comparación, solo si hay top', () => {
+  const r = {
+    anio: 2026, nombre: 'Ana', totalSesiones: 30, rachaSemanas: 0, franja: null, diaFavorito: null,
+    comparacion: { totalAlumnos: 50 }, clases: { top: [] }, gymcoins: 0, miembroDesde: null, planes: [],
+  }
+  assert.ok(!slidesDe(r).includes('top'))
+  assert.ok(!slidesDe({ ...r, topAnual: null }).includes('top'))
+  const s = slidesDe({ ...r, topAnual: { tipo: 'gimnasio', items: [{ nombre: 'Ana', cantidad: 30, puesto: 1, vos: true }] } })
+  assert.equal(s[s.indexOf('comparacion') + 1], 'top')
+})

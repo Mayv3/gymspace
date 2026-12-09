@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import { Search, Sparkles, Play } from "lucide-react"
 import { useAppData } from "@/context/AppDataContext"
 import RewindStories from "@/components/rewind/RewindVisor"
+import TopDelAnio from "./TopDelAnio"
 
 const normalizar = (s: string) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim()
 
@@ -91,6 +92,8 @@ export default function RewindSection() {
           </ul>
         )}
       </div>
+
+      <TopDelAnio anio={anio} onVerRewind={setDniAbierto} />
 
       <RewindStories dni={dniAbierto ?? ""} anio={anio} open={dniAbierto !== null} onClose={() => setDniAbierto(null)} />
     </div>

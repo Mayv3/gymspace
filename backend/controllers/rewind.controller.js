@@ -4,7 +4,7 @@
 // (asistencias, inscripciones, puntos y pagos del año) y se guarda en la tabla `rewinds`, una fila
 // por alumno. Cada pedido lee solo su fila (y queda en memoria), en vez de ~7 consultas por alumno.
 import supabase from '../db/supabase.js';
-import { calcularRewind } from '../services/rewind.service.js';
+import { calcularRewind, calcularTop, topParaAlumno } from '../services/rewind.service.js';
 
 const PAGINA = 1000;
 const PARALELO = 8;
@@ -124,6 +124,7 @@ const memoria = new Map(); // `${anio}|${dni}` → { datos, calculadoEn, en }
 const generando = new Map(); // anio → promesa (una sola generación por año a la vez)
 const anioGenerado = new Set(); // años que ya tienen filas en la tabla
 const disponibles = new Map(); // anio → { dnis, en }: quiénes tienen rewind (al menos una sesión en el año)
+const tops = new Map(); // `${anio}|${n}` → { top, en }
 const clave = (anio, dni) => `${anio}|${dni}`;
 
 // Calcula el rewind de todos y lo guarda (upsert por anio+dni: reemplaza solo el rewind anterior
@@ -141,6 +142,7 @@ export function generarRewinds(anio, calcular = calcularTodos) {
     const ahora = Date.now();
     for (const f of filas) memoria.set(clave(anio, f.dni), { datos: f.datos, calculadoEn: Date.parse(calculadoEn), en: ahora });
     disponibles.set(anio, { dnis: filas.filter(f => f.datos?.totalSesiones > 0).map(f => f.dni), en: ahora });
+    for (const k of tops.keys()) if (k.startsWith(`${anio}|`)) tops.delete(k); // el top cambió
     anioGenerado.add(anio);
     console.log(`Rewind ${anio}: ${filas.length} alumnos guardados`);
     return filas.length;
@@ -212,7 +214,20 @@ export async function dnisConRewind(anio) {
   return dnis;
 }
 
-export const limpiarCacheRewind = () => { memoria.clear(); disponibles.clear(); generando.clear(); anioGenerado.clear(); };
+// Top de asistencias del año (gimnasio, clases y mixto) armado desde la tabla `rewinds`, así no
+// recalcula nada: lee las filas ya guardadas. Queda en memoria y se descarta al regenerar el año.
+export async function obtenerTop(anio, n = 10) {
+  const k = clave(anio, n);
+  const c = tops.get(k);
+  if (c && Date.now() - c.en < MEMORIA_MS) return c.top;
+  if (!(await hayFilasDelAnio(anio))) await generarRewinds(anio);
+  const filas = await traerTodo(TABLA, 'dni,datos', q => q.eq('anio', anio), 'dni');
+  const top = { anio, n, ...calcularTop(Object.fromEntries(filas.map(f => [f.dni, f.datos])), n) };
+  tops.set(k, { top, en: Date.now() });
+  return top;
+}
+
+export const limpiarCacheRewind = () => { memoria.clear(); disponibles.clear(); tops.clear(); generando.clear(); anioGenerado.clear(); };
 
 const anioDe = (req) => Number(req.query.anio) || new Date().getFullYear();
 const anioValido = (anio) => anio >= 2020 && anio <= 2100;
@@ -227,9 +242,12 @@ export const getRewind = async (req, res) => {
   try {
     const rewind = await obtenerRewind(dni, anio);
     if (!rewind) return res.status(404).json({ message: 'Alumno no encontrado' });
+    // Top 10 del año (nombre y apellido, sin DNIs): si falla, el rewind sale igual sin esa tarjeta.
+    let topAnual = null;
+    try { topAnual = topParaAlumno(await obtenerTop(anio, 10), dni, rewind); } catch (err) { console.error('Error al armar el top del rewind:', err); }
     // El navegador lo reutiliza un rato (banner + historias piden lo mismo).
     res.set('Cache-Control', 'private, max-age=600');
-    return res.json(rewind);
+    return res.json({ ...rewind, topAnual });
   } catch (err) {
     console.error('Error al obtener rewind:', err);
     return res.status(500).json({ message: 'Error al calcular el rewind' });
@@ -275,5 +293,21 @@ export const postGenerarRewinds = async (req, res) => {
   } catch (err) {
     console.error('Error al generar rewinds:', err);
     return res.status(500).json({ message: 'Error al generar los rewinds' });
+  }
+};
+
+// GET /api/rewind/top?anio=2026&n=10 — quiénes más vinieron en el año:
+// { anio, n, gimnasio, clases, mixto }, cada item { dni, nombre, cantidad, puesto } (mixto suma `origen`).
+export const getRewindTop = async (req, res) => {
+  const anio = anioDe(req);
+  if (!anioValido(anio)) return res.status(400).json({ message: 'Año inválido' });
+  const n = Math.min(50, Math.max(1, Math.trunc(Number(req.query.n)) || 10));
+  try {
+    const top = await obtenerTop(anio, n);
+    res.set('Cache-Control', 'private, max-age=600');
+    return res.json(top);
+  } catch (err) {
+    console.error('Error al obtener el top del rewind:', err);
+    return res.status(500).json({ message: 'Error al obtener el top' });
   }
 };

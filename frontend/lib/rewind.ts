@@ -27,11 +27,13 @@ export type Rewind = {
   gymcoins: number
   planes: string[]
   miembroDesde: string | null
+  // Top 10 del año de su actividad principal (nombre y apellido, sin DNIs). Lo agrega GET /api/rewind/:dni.
+  topAnual?: { tipo: 'gimnasio' | 'clases'; items: { nombre: string; cantidad: number; puesto: number; vos: boolean }[] } | null
 }
 
 export type SlideId =
   | 'intro' | 'sesiones' | 'meses' | 'racha' | 'horario' | 'dia'
-  | 'comparacion' | 'clases' | 'gymcoins' | 'trayectoria' | 'resumen' | 'vacio'
+  | 'comparacion' | 'top' | 'clases' | 'gymcoins' | 'trayectoria' | 'resumen' | 'vacio'
 
 // Qué tarjetas mostrar según los datos: las que no tienen nada que contar se saltean.
 export function slidesDe(r: Rewind): SlideId[] {
@@ -41,6 +43,7 @@ export function slidesDe(r: Rewind): SlideId[] {
   if (r.franja) s.push('horario')
   if (r.diaFavorito) s.push('dia')
   if (r.comparacion.totalAlumnos > 1) s.push('comparacion')
+  if (r.topAnual?.items.length) s.push('top')
   if (r.clases.top.length > 0) s.push('clases')
   if (r.gymcoins > 0) s.push('gymcoins')
   if (r.miembroDesde || r.planes.length > 0) s.push('trayectoria')
@@ -136,3 +139,11 @@ export function rewindHabilitado(desde: string | undefined, hoy = new Date()) {
   if (!y || !m || !d) return true
   return hoy >= new Date(y, m - 1, d)
 }
+
+// Top del año (GET /api/rewind/top): quiénes más vinieron al gimnasio y a clases.
+export type ItemTop = { dni: string; nombre: string; cantidad: number; puesto: number; origen?: 'gimnasio' | 'clases' }
+export type RewindTop = { anio: number; n: number; gimnasio: ItemTop[]; clases: ItemTop[]; mixto: ItemTop[] }
+
+// 'ana PEREZ' → 'Ana Perez'
+export const nombrePropio = (nombre: string) =>
+  (nombre || '').trim().toLowerCase().split(/\s+/).filter(Boolean).map(p => p[0].toUpperCase() + p.slice(1)).join(' ')
